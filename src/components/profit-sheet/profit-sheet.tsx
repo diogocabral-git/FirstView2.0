@@ -13,7 +13,7 @@ import { FeesDialog } from "./fees-dialog";
 import { decodeShare, encodeShare, type SharePayload } from "./share";
 import { EditableCell, type Source } from "./editable-cell";
 import { ProfitSummary } from "./summary";
-import { fmtInt, fmtMoney, fmtPct, fmtX } from "./format";
+import { fmtInt, fmtMoney, fmtPct } from "./format";
 
 // ---------- colunas ----------
 
@@ -58,13 +58,7 @@ const columns: Column[] = [
   { key: "adsMeta", group: "ads", label: "Ads Meta", input: { field: "adsMeta", source: "meta" }, total: (t) => fmtMoney(t.adsMeta) },
   { key: "adsGoogle", group: "ads", label: "Ads Google", input: { field: "adsGoogle", source: "google" }, total: (t) => fmtMoney(t.adsGoogle) },
   { key: "cashback", group: "ads", label: "Cashback", hint: "Cashback do cartão sobre o gasto em anúncios", cell: (_, r) => fmtMoney(r.cashback), total: (t) => fmtMoney(t.cashback) },
-  {
-    key: "roas", group: "ads", label: "ROAS", hint: "Receita líquida / gasto em anúncios",
-    cell: (_, r) => fmtX(r.roas), total: (t) => fmtX(t.roas),
-    tone: (r, be) => (r.roas === null || be === null ? null : r.roas >= be ? "pos" : "neg"),
-  },
 
-  { key: "metaAgency", group: "fees", label: "Agência Meta", hint: "% sobre o gasto Meta", cell: (_, r) => fmtMoney(r.metaAgency), total: (t) => fmtMoney(t.metaAgency) },
   { key: "googleAgency", group: "fees", label: "Agência Google", hint: "% sobre o gasto Google", cell: (_, r) => fmtMoney(r.googleAgency), total: (t) => fmtMoney(t.googleAgency) },
   { key: "txFee", group: "fees", label: "Taxas transação", hint: "% do fornecedor de pagamentos sobre a receita bruta (pode ser corrigida à mão)", input: { field: "txFee", source: "shopify" }, total: (t) => fmtMoney(t.txFee) },
 
@@ -402,9 +396,9 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
               if (row.kind === "week") {
                 return (
                   <tr key={`wk-${row.label}`} className="bg-[#262d55] font-semibold [&>td]:border-y [&>td]:border-primary/50">
-                    <td className="sticky left-0 z-10 whitespace-nowrap border-l-4 !border-l-primary bg-[#262d55] px-4 py-2.5 text-primary">
+                    <td className="sticky left-0 z-10 whitespace-nowrap border-l-4 !border-l-primary bg-[#262d55] px-4 py-2.5 text-white">
                       {row.label}
-                      <span className="ml-1.5 text-xs font-normal text-primary/70">
+                      <span className="ml-1.5 text-xs font-normal text-white/70">
                         {row.avg.days ? `(${row.avg.days} ${row.avg.days === 1 ? "dia" : "dias"})` : "(sem dados)"}
                       </span>
                     </td>
