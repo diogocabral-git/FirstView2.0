@@ -18,7 +18,7 @@ import { fmtInt, fmtMoney, fmtPct } from "./format";
 // ---------- colunas ----------
 
 type GroupKey = "revenue" | "costs" | "ads" | "fees" | "result" | "metrics";
-type InputKey = "gross" | "discounts" | "reversals" | "orders" | "cogs" | "adsMeta" | "adsGoogle" | "txFee";
+type InputKey = "gross" | "discounts" | "reversals" | "orders" | "aov" | "cogs" | "adsMeta" | "adsGoogle" | "txFee";
 type Tone = "pos" | "neg" | null;
 
 type Column = {
@@ -50,7 +50,7 @@ const columns: Column[] = [
   { key: "reversals", group: "revenue", label: "Reembolsos", input: { field: "reversals", source: "shopify" }, total: (t) => fmtMoney(t.reversals) },
   { key: "netRev", group: "revenue", label: "Receita líq.", hint: "Bruta − descontos − reembolsos", cell: (_, r) => fmtMoney(r.netRev), total: (t) => fmtMoney(t.netRev) },
   { key: "orders", group: "revenue", label: "Encomendas", input: { field: "orders", source: "shopify", integer: true }, total: (t) => fmtInt(t.orders) },
-  { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda", cell: (_, r) => fmtMoney(r.aov), total: (t) => fmtMoney(t.aov) },
+  { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda. Se ficar vazio, usa receita líquida / encomendas", input: { field: "aov", source: "manual" }, total: (t) => fmtMoney(t.aov) },
 
   { key: "cogs", group: "costs", label: "COGS", input: { field: "cogs", source: "manual" }, total: (t) => fmtMoney(t.cogs) },
   { key: "cogPct", group: "costs", label: "COGS %", hint: "COGS / receita líquida", cell: (_, r) => fmtPct(r.cogPct), total: (t) => fmtPct(t.cogPct) },
@@ -120,7 +120,7 @@ export function ProfitSheet({ shared }: { shared?: SharePayload }) {
   return <ProfitSheetInner shared={shared} />;
 }
 
-type Filter = "all" | "incomplete" | "loss";
+type Filter = "all" | "incomplete" | "profit" | "loss";
 
 function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   const readOnly = !!shared;
@@ -184,9 +184,10 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
 
   const incomplete = tracked.filter((d) => isIncomplete(d, fees));
   const inLoss = tracked.filter((d) => computeDay(d, fees).profit < 0);
+  const inProfit = tracked.filter((d) => computeDay(d, fees).profit > 0);
   const soldWithoutCost = tracked.filter((d) => d.cogs === null).reduce((s, d) => s + computeDay(d, fees).netRev, 0);
 
-  const visibleDays = filter === "incomplete" ? incomplete : filter === "loss" ? inLoss : days;
+  const visibleDays = filter === "incomplete" ? incomplete : filter === "profit" ? inProfit : filter === "loss" ? inLoss : days;
   const visibleColumns = columns.filter((c) => !collapsed.has(c.group));
 
   // linhas: dias + linha da semana (seg–dom: somas e médias) após cada domingo e no fim do mês (só na vista "todos")
@@ -276,7 +277,7 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
           <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
             {([
               ["all", "Todos os dias"],
-              ["incomplete", `Incompletos (${incomplete.length})`],
+              ["profit", `Dias de lucro (${inProfit.length})`],
               ["loss", `Em prejuízo (${inLoss.length})`],
             ] as const).map(([key, label]) => (
               <button
@@ -446,13 +447,13 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
                               )}
                             >
                               {c.input && readOnly ? (
-                                tracked ? <Val text={c.input.integer ? fmtInt(d[c.input.field]) : fmtMoney(c.input.field === "txFee" ? r.txFee : d[c.input.field])} /> : <span className="text-muted-foreground/40">—</span>
+                                tracked ? <Val text={c.input.integer ? fmtInt(d[c.input.field]) : fmtMoney(c.input.field === "txFee" ? r.txFee : c.input.field === "aov" ? r.aov : d[c.input.field])} /> : <span className="text-muted-foreground/40">—</span>
                               ) : c.input ? (
                                 <EditableCell
                                   label={`${c.label} ${d.date}`}
-                                  value={d[c.input.field]}
-                                  fallback={c.input.field === "txFee" && tracked ? r.txFee : undefined}
-                                  flagMissing={tracked && c.input.field !== "gross" && c.input.field !== "orders"}
+                                  value={d[c.input.field] ?? null}
+                                  fallback={c.input.field === "txFee" && tracked ? r.txFee : c.input.field === "aov" && tracked && d.orders ? r.netRev / d.orders : undefined}
+                                  flagMissing={tracked && c.input.field !== "gross" && c.input.field !== "orders" && c.input.field !== "aov"}
                                   integer={c.input.integer}
                                   source={c.input.source}
                                   disabled={(c.input.field === "adsMeta" && !fees.metaEnabled) || (c.input.field === "adsGoogle" && !fees.googleEnabled)}

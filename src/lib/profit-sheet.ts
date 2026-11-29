@@ -7,7 +7,8 @@ export type DayInput = {
   gross: number | null; // receita bruta (Shopify)
   discounts: number | null; // descontos (Shopify)
   reversals: number | null; // reembolsos/estornos (Shopify)
-  orders: number | null; // nº de encomendas (Shopify), para o AOV
+  orders: number | null; // nº de encomendas (Shopify)
+  aov: number | null; // AOV introduzido à mão (vazio = receita líquida / encomendas)
   cogs: number | null; // custo dos produtos
   adsMeta: number | null; // gasto Meta Ads
   adsGoogle: number | null; // gasto Google Ads
@@ -98,7 +99,7 @@ export function computeDay(d: DayInput, s: FeeSettings): DayResult {
   return {
     netRev,
     txFee,
-    aov: d.orders ? netRev / d.orders : null,
+    aov: d.aov ?? (d.orders ? netRev / d.orders : null),
     cogPct: d.cogs === null ? null : ratio(d.cogs * 100, netRev),
     adsMeta,
     adsGoogle,
@@ -127,9 +128,11 @@ export function sumDays(days: DayInput[], fees: FeeSettings): Totals {
     gross: 0, discounts: 0, reversals: 0, orders: 0, cogs: 0, txFee: 0, days: 0,
     netRev: 0, adsMeta: 0, adsGoogle: 0, adSpend: 0, cashback: 0, metaAgency: 0, googleAgency: 0, totalCost: 0, profit: 0,
   };
+  const aovs: number[] = [];
   for (const d of days) {
     if (!isTracked(d)) continue;
     const r = computeDay(d, fees);
+    if (r.aov !== null) aovs.push(r.aov);
     t.days++;
     t.gross += n(d.gross);
     t.discounts += n(d.discounts);
@@ -149,7 +152,7 @@ export function sumDays(days: DayInput[], fees: FeeSettings): Totals {
   }
   return {
     ...t,
-    aov: ratio(t.netRev, t.orders),
+    aov: aovs.length ? aovs.reduce((a, b) => a + b, 0) / aovs.length : null,
     cogPct: ratio(t.cogs * 100, t.netRev),
     roas: ratio(t.netRev, t.adSpend),
     margin: ratio(t.profit * 100, t.netRev),
@@ -183,7 +186,7 @@ export function weekday(date: string) {
 
 export function emptyDay(date: string): DayInput {
   return {
-    date, gross: null, discounts: null, reversals: null, orders: null, cogs: null,
+    date, gross: null, discounts: null, reversals: null, orders: null, aov: null, cogs: null,
     adsMeta: null, adsGoogle: null, txFee: null, atc: null, checkout: null, cvr: null, note: "",
   };
 }
