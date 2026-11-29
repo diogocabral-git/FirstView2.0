@@ -13,12 +13,12 @@ import { FeesDialog } from "./fees-dialog";
 import { decodeShare, encodeShare, type SharePayload } from "./share";
 import { EditableCell, type Source } from "./editable-cell";
 import { ProfitSummary } from "./summary";
-import { fmtMoney, fmtPct, fmtX } from "./format";
+import { fmtInt, fmtMoney, fmtPct, fmtX } from "./format";
 
 // ---------- colunas ----------
 
 type GroupKey = "revenue" | "costs" | "ads" | "fees" | "result" | "metrics";
-type InputKey = "gross" | "discounts" | "reversals" | "cogs" | "adsMeta" | "adsGoogle" | "txFee";
+type InputKey = "gross" | "discounts" | "reversals" | "orders" | "cogs" | "adsMeta" | "adsGoogle" | "txFee";
 type Tone = "pos" | "neg" | null;
 
 type Column = {
@@ -26,7 +26,7 @@ type Column = {
   group: GroupKey;
   label: string;
   hint?: string;
-  input?: { field: InputKey; source: Source };
+  input?: { field: InputKey; source: Source; integer?: boolean };
   cell?: (d: DayInput, r: DayResult) => string;
   total?: (t: Totals) => string;
   avg?: (a: Averages) => string;
@@ -49,6 +49,7 @@ const columns: Column[] = [
   { key: "discounts", group: "revenue", label: "Descontos", input: { field: "discounts", source: "shopify" }, total: (t) => fmtMoney(t.discounts) },
   { key: "reversals", group: "revenue", label: "Reembolsos", input: { field: "reversals", source: "shopify" }, total: (t) => fmtMoney(t.reversals) },
   { key: "netRev", group: "revenue", label: "Receita líq.", hint: "Bruta − descontos − reembolsos", cell: (_, r) => fmtMoney(r.netRev), total: (t) => fmtMoney(t.netRev) },
+  { key: "orders", group: "revenue", label: "Encomendas", input: { field: "orders", source: "shopify", integer: true }, total: (t) => fmtInt(t.orders) },
   { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda", cell: (_, r) => fmtMoney(r.aov), total: (t) => fmtMoney(t.aov) },
 
   { key: "cogs", group: "costs", label: "COGS", input: { field: "cogs", source: "manual" }, total: (t) => fmtMoney(t.cogs) },
@@ -451,13 +452,14 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
                               )}
                             >
                               {c.input && readOnly ? (
-                                tracked ? <Val text={fmtMoney(c.input.field === "txFee" ? r.txFee : d[c.input.field])} /> : <span className="text-muted-foreground/40">—</span>
+                                tracked ? <Val text={c.input.integer ? fmtInt(d[c.input.field]) : fmtMoney(c.input.field === "txFee" ? r.txFee : d[c.input.field])} /> : <span className="text-muted-foreground/40">—</span>
                               ) : c.input ? (
                                 <EditableCell
                                   label={`${c.label} ${d.date}`}
                                   value={d[c.input.field]}
                                   fallback={c.input.field === "txFee" && tracked ? r.txFee : undefined}
-                                  flagMissing={tracked && c.input.field !== "gross"}
+                                  flagMissing={tracked && c.input.field !== "gross" && c.input.field !== "orders"}
+                                  integer={c.input.integer}
                                   source={c.input.source}
                                   disabled={(c.input.field === "adsMeta" && !fees.metaEnabled) || (c.input.field === "adsGoogle" && !fees.googleEnabled)}
                                   onChange={(v) => updateDay(d.date, { [c.input!.field]: v })}

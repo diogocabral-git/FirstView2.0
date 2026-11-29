@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { fmtNum, parseNumber } from "./format";
+import { fmtInt, fmtNum, parseNumber } from "./format";
 
 export type Source = "shopify" | "meta" | "google" | "manual";
 
@@ -30,10 +30,13 @@ type Props = {
   fallback?: number;
   /** Realçar a célula se estiver vazia (só nos dias já começados). */
   flagMissing?: boolean;
+  /** Número inteiro sem "€" (ex.: nº de encomendas). */
+  integer?: boolean;
 };
 
 /** Célula com "€" que se pode editar. Grava ao sair do campo ou ao carregar Enter. */
-export function EditableCell({ value, onChange, source = "manual", disabled, label, fallback, flagMissing = true }: Props) {
+export function EditableCell({ value, onChange, source = "manual", disabled, label, fallback, flagMissing = true, integer = false }: Props) {
+  const fmt = (v: number | null | undefined) => (integer ? (v === null || v === undefined ? "" : fmtInt(v)) : fmtNum(v));
   const [draft, setDraft] = useState<string | null>(null);
   const missing = flagMissing && value === null && !disabled && fallback === undefined;
   const src = sourceStyle[source];
@@ -59,10 +62,10 @@ export function EditableCell({ value, onChange, source = "manual", disabled, lab
         aria-label={label}
         inputMode="decimal"
         disabled={disabled}
-        value={draft ?? fmtNum(value)}
-        placeholder={disabled ? "" : fallback !== undefined ? fmtNum(fallback) : "—"}
+        value={draft ?? fmt(value)}
+        placeholder={disabled ? "" : fallback !== undefined ? fmt(fallback) : "—"}
         onFocus={(e) => {
-          setDraft(fmtNum(value));
+          setDraft(fmt(value));
           e.currentTarget.select();
         }}
         onChange={(e) => setDraft(e.target.value)}
@@ -83,7 +86,7 @@ export function EditableCell({ value, onChange, source = "manual", disabled, lab
           !disabled && value === 0 && draft === null && "text-muted-foreground",
         )}
       />
-      <span className="text-xs text-muted-foreground">€</span>
+      <span className={cn("text-xs text-muted-foreground", integer && "invisible")}>€</span>
     </div>
   );
 }
