@@ -19,7 +19,7 @@ import { fmtInt, fmtMoney, fmtPct } from "./format";
 
 type GroupKey = "revenue" | "costs" | "ads" | "fees" | "result" | "metrics";
 type InputKey = "gross" | "discounts" | "reversals" | "orders" | "aov" | "cogs" | "adsMeta" | "adsGoogle" | "txFee";
-type Tone = "pos" | "neg" | null;
+type Tone = "pos" | "mid" | "neg" | null;
 
 type Column = {
   key: string;
@@ -43,6 +43,9 @@ const groups: { key: GroupKey; label: string; head: string; bar: string }[] = [
 ];
 
 const profitTone = (r: { profit: number }): Tone => (r.profit >= 0 ? "pos" : "neg");
+/** Margem pela performance do ROAS: < 1,7 mau, 1,7–2,0 perto do break-even, > 2,0 bom. Sem anúncios, pelo sinal do lucro. */
+const marginTone = (r: { profit: number; roas: number | null }): Tone =>
+  r.roas === null ? profitTone(r) : r.roas < 1.7 ? "neg" : r.roas <= 2 ? "mid" : "pos";
 
 const columns: Column[] = [
   { key: "gross", group: "revenue", label: "Receita bruta", input: { field: "gross", source: "shopify" }, total: (t) => fmtMoney(t.gross) },
@@ -64,14 +67,15 @@ const columns: Column[] = [
 
   { key: "totalCost", group: "result", label: "Custo total", hint: "COGS + anúncios + agências + taxas − cashback", cell: (_, r) => fmtMoney(r.totalCost), total: (t) => fmtMoney(t.totalCost) },
   { key: "profit", group: "result", label: "Lucro", cell: (_, r) => fmtMoney(r.profit), total: (t) => fmtMoney(t.profit), tone: profitTone },
-  { key: "margin", group: "result", label: "Margem", cell: (_, r) => fmtPct(r.margin), total: (t) => fmtPct(t.margin), tone: profitTone },
+  { key: "margin", group: "result", label: "Margem", cell: (_, r) => fmtPct(r.margin), total: (t) => fmtPct(t.margin), tone: marginTone },
 
   { key: "atc", group: "metrics", label: "ATC", hint: "Add to cart rate", cell: (d) => fmtPct(d.atc), avg: (a) => fmtPct(a.atc) },
   { key: "checkout", group: "metrics", label: "Checkout", hint: "Checkout rate", cell: (d) => fmtPct(d.checkout), avg: (a) => fmtPct(a.checkout) },
   { key: "cvr", group: "metrics", label: "CVR", hint: "Taxa de conversão", cell: (d) => fmtPct(d.cvr), avg: (a) => fmtPct(a.cvr) },
 ];
 
-const toneClass = (t: Tone) => (t === "pos" ? "bg-emerald-500/10 text-emerald-400" : t === "neg" ? "bg-red-500/10 text-red-400" : "");
+const toneClass = (t: Tone) =>
+  t === "pos" ? "bg-emerald-500/10 text-emerald-400" : t === "mid" ? "bg-amber-500/10 text-amber-400" : t === "neg" ? "bg-red-500/10 text-red-400" : "";
 
 // ---------- utilitários ----------
 

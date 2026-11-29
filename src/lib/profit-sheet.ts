@@ -110,7 +110,7 @@ export function computeDay(d: DayInput, s: FeeSettings): DayResult {
     googleAgency,
     totalCost,
     profit,
-    margin: ratio(profit * 100, netRev),
+    margin: netRev > 0 ? ratio(profit * 100, netRev) : null,
   };
 }
 

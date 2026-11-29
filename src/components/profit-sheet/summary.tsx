@@ -27,7 +27,7 @@ export function roasLevel(roas: number | null) {
 
 function Tile(props: {
   label: string; value: string; delta: number | null; goodWhenUp?: boolean; footLabel: string; footValue: string;
-  level?: ReturnType<typeof roasLevel>; badge?: boolean;
+  level?: ReturnType<typeof roasLevel>; badge?: boolean; footLevel?: ReturnType<typeof roasLevel>;
 }) {
   const lv = props.level;
   return (
@@ -44,7 +44,7 @@ function Tile(props: {
       </div>
       <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
         <span className="text-muted-foreground">{props.footLabel}</span>
-        <span className="font-medium tabular-nums">{props.footValue}</span>
+        <span className={cn("font-medium tabular-nums", props.footLevel?.value)}>{props.footValue}</span>
       </div>
     </div>
   );
@@ -54,7 +54,7 @@ export function ProfitSummary({ current: c, previous: p, daysInMonth }: Props) {
   const level = c.days ? roasLevel(c.roas) : null;
   return (
     <section className="grid divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-5 lg:divide-x">
-      <Tile level={level} label="Lucro" value={fmtMoney(c.profit)} delta={pctChange(c.profit, p.profit)} footLabel="Margem" footValue={fmtPct(c.margin)} />
+      <Tile level={level} footLevel={level} label="Lucro" value={fmtMoney(c.profit)} delta={pctChange(c.profit, p.profit)} footLabel="Margem" footValue={fmtPct(c.margin)} />
       <Tile label="Receita líquida" value={fmtMoney(c.netRev)} delta={pctChange(c.netRev, p.netRev)} footLabel="Dias registados" footValue={`${c.days} / ${daysInMonth}`} />
       <Tile label="Custo dos produtos" value={fmtMoney(c.cogs)} delta={pctChange(c.cogs, p.cogs)} goodWhenUp={false} footLabel="Da receita" footValue={fmtPct(c.cogPct)} />
       <Tile label="Gasto em anúncios" value={fmtMoney(c.adSpend)} delta={pctChange(c.adSpend, p.adSpend)} goodWhenUp={false} footLabel="Da receita" footValue={fmtPct(c.netRev ? (c.adSpend / c.netRev) * 100 : null)} />
