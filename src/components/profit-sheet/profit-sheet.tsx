@@ -502,7 +502,7 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
               );
             })}
             {filter === "all" && tracked.length > 0 && (
-              <tr className="sticky bottom-0 bg-muted font-semibold">
+              <tr className="bg-muted font-semibold">
                 <td className="sticky left-0 z-10 bg-muted px-4 py-3">Total do mês</td>
                 {groups.map((g) =>
                   collapsed.has(g.key) ? (
