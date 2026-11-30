@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn, formatCurrency } from "@/lib/utils";
-import { useMounted, useStoreTick } from "@/lib/store";
+import { useActiveStoreName, useMounted, useStoreTick } from "@/lib/store";
 import { addDays, MONTHS_SHORT, todayInLisbon, WEEKDAYS_LONG, weekStart } from "@/lib/dates";
 import { getDays, getExpenses, getFeeSettings, getSubscriptions } from "@/lib/data";
 import { computeDay, isTracked, sumDays } from "@/lib/profit-sheet";
@@ -80,6 +80,7 @@ function rangeDates(range: Range, today: string) {
 
 function Analytics({ today }: { today: string }) {
   const tick = useStoreTick();
+  const storeName = useActiveStoreName();
   const [range, setRange] = useState<Range>("month");
   const [metric, setMetric] = useState<"netRev" | "profit" | "cogs">("netRev");
   const [refundWindow, setRefundWindow] = useState<30 | 90>(30);
@@ -164,7 +165,7 @@ function Analytics({ today }: { today: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">Todas as lojas · {data.r.label}</p>
+        <p className="text-sm text-muted-foreground">{storeName} · {data.r.label}</p>
         <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
           {ranges.map((r) => (
             <button key={r.key} onClick={() => setRange(r.key)} className={cn("rounded-md px-3 py-1", range === r.key ? "bg-muted font-medium" : "text-muted-foreground")}>

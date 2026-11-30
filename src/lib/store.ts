@@ -6,6 +6,38 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
+
+// ---------- lojas ----------
+// Cada loja tem os seus próprios dados. A loja "main" (a primeira) usa as chaves antigas,
+// para não perder o que já foi preenchido; as outras usam "fv.v2.s.<id>.…".
+
+export type Store = { id: string; name: string };
+export const STORES_KEY = "fv.v2.stores";
+export const ACTIVE_STORE_KEY = "fv.v2.activeStore";
+/** Chaves partilhadas por todas as lojas. */
+const GLOBAL_KEYS = new Set([STORES_KEY, ACTIVE_STORE_KEY, "fv.v2.tasks"]);
+
+export function activeStoreId() {
+  if (typeof window === "undefined") return "main";
+  try {
+    const raw = localStorage.getItem(ACTIVE_STORE_KEY);
+    return raw ? (JSON.parse(raw) as string) : "main";
+  } catch {
+    return "main";
+  }
+}
+
+function scoped(key: string) {
+  if (GLOBAL_KEYS.has(key) || !key.startsWith("fv.v2.")) return key;
+  const id = activeStoreId();
+  return id === "main" ? key : key.replace("fv.v2.", `fv.v2.s.${id}.`);
+}
+
+export function setActiveStore(id: string) {
+  localStorage.setItem(ACTIVE_STORE_KEY, JSON.stringify(id));
+  cache.clear();
+  listeners.forEach((l) => l());
+}
 const cache = new Map<string, { raw: string | null; value: unknown }>();
 
 function subscribe(cb: () => void) {
@@ -22,7 +54,8 @@ function subscribe(cb: () => void) {
   };
 }
 
-export function readStore<T>(key: string, fallback: () => T): T {
+export function readStore<T>(logicalKey: string, fallback: () => T): T {
+  const key = scoped(logicalKey);
   const raw = localStorage.getItem(key);
   const hit = cache.get(key);
   if (hit && hit.raw === raw) return hit.value as T;
@@ -36,7 +69,8 @@ export function readStore<T>(key: string, fallback: () => T): T {
   return value;
 }
 
-export function writeStore<T>(key: string, value: T) {
+export function writeStore<T>(logicalKey: string, value: T) {
+  const key = scoped(logicalKey);
   localStorage.setItem(key, JSON.stringify(value));
   cache.delete(key);
   listeners.forEach((l) => l());
@@ -79,3 +113,12 @@ const noop = () => () => {};
 export function useMounted() {
   return useSyncExternalStore(noop, () => true, () => false);
 }
+
+/** Nome da loja ativa. */
+export function useActiveStoreName() {
+  const [stores] = useStore<Store[]>(STORES_KEY, defaultStores);
+  const [active] = useStore<string>(ACTIVE_STORE_KEY, defaultActive);
+  return (stores.find((s) => s.id === active) ?? stores[0])?.name ?? "A minha loja";
+}
+const defaultStores = (): Store[] => [{ id: "main", name: "A minha loja" }];
+const defaultActive = () => "main";

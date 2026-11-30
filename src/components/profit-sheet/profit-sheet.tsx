@@ -7,7 +7,7 @@ import {
   computeDay, daysInMonth, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays, weekday,
   type Averages, type DayInput, type DayResult, type FeeSettings, type Totals,
 } from "@/lib/profit-sheet";
-import { useMounted, useStore, writeStore } from "@/lib/store";
+import { readStore, useMounted, useStore, writeStore } from "@/lib/store";
 import { todayInLisbon } from "@/lib/dates";
 import { FeesDialog } from "./fees-dialog";
 import { decodeShare, encodeShare, type SharePayload } from "./share";
@@ -174,8 +174,7 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   const previous = useMemo(() => {
     const d = new Date(Date.UTC(ym.y, ym.m - 1, 1));
     const key = monthStorageKey(d.getUTCFullYear(), d.getUTCMonth());
-    const raw = localStorage.getItem(key);
-    const all: DayInput[] = raw ? JSON.parse(raw) : blankMonth(d.getUTCFullYear(), d.getUTCMonth());
+    const all = readStore<DayInput[]>(key, () => blankMonth(d.getUTCFullYear(), d.getUTCMonth()));
     return sumDays(all.slice(0, Math.max(totals.days, 1)), fees);
   }, [ym, totals.days, fees]);
 
