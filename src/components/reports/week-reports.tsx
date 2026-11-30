@@ -111,7 +111,7 @@ function WeekReportsInner() {
         <table className="w-full min-w-[1100px] text-sm">
           <thead className="text-muted-foreground">
             <tr className="border-b border-border">
-              {["Dia", "Receita líq.", "Encomendas", "COGS", "Anúncios", "Taxas", "ROAS", "Lucro", "Margem", "Reembolsos", "Despesas", "Lucro final"].map((h, i) => (
+              {["Dia", "Receita líq.", "Encomendas", "COGS", "Anúncios", "ROAS", "Lucro", "Margem", "Reembolsos", "Despesas", "Lucro final"].map((h, i) => (
                 <th key={h} className={cn("px-4 py-3 font-medium", i === 0 ? "text-left" : "text-right")}>{h}</th>
               ))}
             </tr>
@@ -119,7 +119,6 @@ function WeekReportsInner() {
           <tbody>
             {data.days.map(({ d, tracked, r, expenses }) => {
               const tone = tracked ? roasTone(r.roas, r.profit) : null;
-              const fees = r.metaAgency + r.googleAgency + r.txFee - r.cashback;
               const inMonth = d.date.slice(0, 7) === isoDate(ym.y, ym.m, 1).slice(0, 7);
               return (
                 <tr key={d.date} className={cn("border-b border-border", d.date === today && "bg-primary/5", !inMonth && "opacity-60")}>
@@ -127,14 +126,13 @@ function WeekReportsInner() {
                     {short(d.date)} <span className="font-normal text-muted-foreground">{WEEKDAYS_SHORT[asDate(d.date).getUTCDay()]}</span>
                   </td>
                   {!tracked ? (
-                    <td colSpan={11} className="px-4 py-3 text-right text-muted-foreground">{d.date > today ? "—" : "Sem dados"}</td>
+                    <td colSpan={10} className="px-4 py-3 text-right text-muted-foreground">{d.date > today ? "—" : "Sem dados"}</td>
                   ) : (
                     <>
                       <Num v={fmtMoney(r.netRev)} />
                       <Num v={fmtInt(d.orders)} />
                       <Num v={fmtMoney(d.cogs)} />
                       <Num v={fmtMoney(r.adSpend)} />
-                      <Num v={fmtMoney(fees)} />
                       <Num v={fmtX(r.roas)} className={toneText(tone)} />
                       <Num v={fmtMoney(r.profit)} className={toneText(tone)} />
                       <Num v={fmtPct(r.margin)} className={toneText(tone)} />
@@ -149,14 +147,13 @@ function WeekReportsInner() {
             <tr className="bg-[#262d55] font-semibold">
               <td className="border-l-4 border-l-primary px-4 py-3 text-white">Semana</td>
               {t.days === 0 ? (
-                <td colSpan={11} className="px-4 py-3 text-right text-white/70">Sem dados</td>
+                <td colSpan={10} className="px-4 py-3 text-right text-white/70">Sem dados</td>
               ) : (
                 <>
                   <Num v={fmtMoney(t.netRev)} />
                   <Num v={fmtInt(t.orders)} />
                   <Num v={fmtMoney(t.cogs)} />
                   <Num v={fmtMoney(t.adSpend)} />
-                  <Num v={fmtMoney(t.metaAgency + t.googleAgency + t.txFee - t.cashback)} />
                   <Num v={fmtX(t.roas)} className={toneText(tTone)} />
                   <Num v={fmtMoney(t.profit)} className={toneText(tTone)} />
                   <Num v={fmtPct(t.margin)} className={toneText(tTone)} />
