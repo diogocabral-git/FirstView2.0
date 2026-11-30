@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, Check, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -14,7 +15,8 @@ import { fmtMoney, fmtPct, fmtX } from "@/components/profit-sheet/format";
 import { Greeting } from "./greeting";
 import { CommandCenter } from "./command-center";
 
-type Range = "month" | "7" | "30" | "90";
+type Range = "month" | "7" | "30" | "90" | "custom";
+type Custom = { from: string; to: string };
 const ranges: { key: Range; label: string }[] = [
   { key: "month", label: "Este mês" },
   { key: "7", label: "7 dias" },
@@ -62,8 +64,15 @@ function DashboardInner() {
   );
 }
 
-function rangeDates(range: Range, today: string) {
+const shortDate = (iso: string) => `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}/${iso.slice(2, 4)}`;
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000) + 1;
+
+function rangeDates(range: Range, today: string, custom: Custom) {
   const yesterday = addDays(today, -1);
+  if (range === "custom") {
+    const len = daysBetween(custom.from, custom.to);
+    return { from: custom.from, to: custom.to, prevFrom: addDays(custom.from, -len), prevTo: addDays(custom.from, -1), label: `vs ${len} dias anteriores` };
+  }
   if (range === "month") {
     const from = `${today.slice(0, 7)}-01`;
     const len = Number(today.slice(8, 10)) - 1 || 1;
@@ -82,12 +91,13 @@ function Analytics({ today }: { today: string }) {
   const tick = useStoreTick();
   const storeName = useActiveStoreName();
   const [range, setRange] = useState<Range>("month");
+  const [custom, setCustom] = useState<Custom>(() => ({ from: `${today.slice(0, 7)}-01`, to: today }));
   const [metric, setMetric] = useState<"netRev" | "profit" | "cogs">("netRev");
   const [refundWindow, setRefundWindow] = useState<30 | 90>(30);
 
   const data = useMemo(() => {
     void tick;
-    const r = rangeDates(range, today);
+    const r = rangeDates(range, today, custom);
     const cur = statsBetween(r.from, r.to, today);
     const prev = statsBetween(r.prevFrom, r.prevTo, today);
 
@@ -134,7 +144,7 @@ function Analytics({ today }: { today: string }) {
     const exp = monthExpenses(getExpenses(), getSubscriptions(), y, m);
 
     return { r, cur, prev, months, last30, refundsWin, weeklyRefunds, weekdays, exp };
-  }, [tick, range, today, refundWindow]);
+  }, [tick, range, custom, today, refundWindow]);
 
   const { cur, prev, months } = data;
   const pct = (a: number | null, b: number | null) => (a === null || b === null || !b ? null : ((a - b) / Math.abs(b)) * 100);
@@ -165,14 +175,16 @@ function Analytics({ today }: { today: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{storeName} · {data.r.label}</p>
-        <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
-          {ranges.map((r) => (
-            <button key={r.key} onClick={() => setRange(r.key)} className={cn("rounded-md px-3 py-1", range === r.key ? "bg-muted font-medium" : "text-muted-foreground")}>
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <p className="text-sm text-muted-foreground">{storeName} · {range === "custom" && `${shortDate(custom.from)} – ${shortDate(custom.to)} · `}{data.r.label}</p>
+        <RangePicker
+          range={range}
+          custom={custom}
+          today={today}
+          onChange={(r, c) => {
+            setRange(r);
+            if (c) setCustom(c);
+          }}
+        />
       </div>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -377,5 +389,82 @@ function Kpi({ label, value, delta, sub, unit = "%" }: { label: string; value: s
       </div>
       <p className="mt-2 text-sm text-muted-foreground">{sub}</p>
     </Card>
+  );
+}
+
+function RangePicker(props: { range: Range; custom: Custom; today: string; onChange: (r: Range, c?: Custom) => void }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<Custom>(props.custom);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const label = props.range === "custom" ? `${shortDate(props.custom.from)} – ${shortDate(props.custom.to)}` : ranges.find((r) => r.key === props.range)?.label;
+  const valid = draft.from && draft.to && draft.from <= draft.to;
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => {
+          setDraft(props.custom);
+          setOpen((o) => !o);
+        }}
+        className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted"
+      >
+        <CalendarDays className="size-4 text-muted-foreground" />
+        {label}
+        <ChevronDown className="size-4 text-muted-foreground" />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-border bg-card p-1.5 shadow-xl">
+          {ranges.map((r) => (
+            <button
+              key={r.key}
+              onClick={() => {
+                props.onChange(r.key);
+                setOpen(false);
+              }}
+              className={cn("flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted", props.range === r.key && "bg-muted")}
+            >
+              <Check className={cn("size-4 text-primary", props.range !== r.key && "invisible")} />
+              {r.label}
+            </button>
+          ))}
+          <div className="mt-1 space-y-2 border-t border-border p-2.5">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <Check className={cn("size-4 text-primary", props.range !== "custom" && "invisible")} />
+              Data personalizada
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs text-muted-foreground">
+                De
+                <input type="date" value={draft.from} max={props.today} onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground" />
+              </label>
+              <label className="text-xs text-muted-foreground">
+                Até
+                <input type="date" value={draft.to} max={props.today} onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground" />
+              </label>
+            </div>
+            <button
+              disabled={!valid}
+              onClick={() => {
+                props.onChange("custom", draft);
+                setOpen(false);
+              }}
+              className="w-full rounded-md bg-primary py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-40"
+            >
+              Aplicar
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
