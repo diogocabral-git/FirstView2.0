@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { useMounted, useStoreTick } from "@/lib/store";
 import { addDays, asDate, MONTHS_LONG, shiftMonth, todayInLisbon, weekStart, WEEKDAYS_SHORT } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
-import { computeDay, daysInMonth, isoDate, isTracked } from "@/lib/profit-sheet";
+import { averageDays, computeDay, daysInMonth, isoDate, isTracked } from "@/lib/profit-sheet";
 import { expensesBetween, statsBetween } from "@/lib/period-stats";
 import { fmtInt, fmtMoney, fmtPct, fmtX } from "@/components/profit-sheet/format";
 
@@ -26,6 +26,36 @@ function weeksOfMonth(y: number, m: number) {
   for (let mon = weekStart(first); mon <= last; mon = addDays(mon, 7)) out.push({ from: mon, to: addDays(mon, 6) });
   return out;
 }
+
+type Row = {
+  gross: number; discounts: number; reversals: number; netRev: number; orders: number | null; aov: number | null;
+  cogs: number | null; cogPct: number | null; adsMeta: number; adsGoogle: number; metaAgency: number; googleAgency: number;
+  totalCost: number; profit: number; margin: number | null; atc: number | null; checkout: number | null; cvr: number | null;
+  expenses: number; finalProfit: number;
+};
+
+// As mesmas colunas da folha do Daily Report (sem taxas), mais despesas e lucro final.
+const cols: { label: string; get: (r: Row) => string; tone?: boolean }[] = [
+  { label: "Lucro", get: (r) => fmtMoney(r.profit), tone: true },
+  { label: "Margem", get: (r) => fmtPct(r.margin), tone: true },
+  { label: "Custo total", get: (r) => fmtMoney(r.totalCost) },
+  { label: "ATC", get: (r) => fmtPct(r.atc) },
+  { label: "Checkout", get: (r) => fmtPct(r.checkout) },
+  { label: "CVR", get: (r) => fmtPct(r.cvr) },
+  { label: "Receita bruta", get: (r) => fmtMoney(r.gross) },
+  { label: "Descontos", get: (r) => fmtMoney(r.discounts) },
+  { label: "Reembolsos", get: (r) => fmtMoney(r.reversals) },
+  { label: "Receita líquida", get: (r) => fmtMoney(r.netRev) },
+  { label: "Encomendas", get: (r) => fmtInt(r.orders) },
+  { label: "AOV", get: (r) => fmtMoney(r.aov) },
+  { label: "COGS", get: (r) => fmtMoney(r.cogs) },
+  { label: "COGS %", get: (r) => fmtPct(r.cogPct) },
+  { label: "Ads Meta", get: (r) => fmtMoney(r.adsMeta) },
+  { label: "Ads Google", get: (r) => fmtMoney(r.adsGoogle) },
+  { label: "Agências", get: (r) => fmtMoney(r.metaAgency + r.googleAgency) },
+  { label: "Despesas", get: (r) => fmtMoney(r.expenses) },
+  { label: "Lucro final", get: (r) => fmtMoney(r.finalProfit) },
+];
 
 export function WeekReports() {
   const mounted = useMounted();
@@ -59,10 +89,11 @@ function WeekReportsInner() {
     });
     const stats = statsBetween(week.from, week.to, today);
     const prev = statsBetween(addDays(week.from, -7), addDays(week.to, -7), today);
-    return { days, stats, prev };
+    const wk = averageDays(getDays(week.from, week.to), fees);
+    return { days, stats, prev, wk };
   }, [week, today, tick]);
 
-  const { stats: s, prev: p } = data;
+  const { stats: s, prev: p, wk } = data;
   const t = s.totals;
   const tTone = t.days ? roasTone(t.roas, t.profit) : null;
   const profitDays = data.days.filter((x) => x.tracked && x.r.profit > 0).length;
@@ -108,11 +139,12 @@ function WeekReportsInner() {
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full min-w-[1100px] text-sm">
+        <table className="w-full min-w-[2200px] text-sm">
           <thead className="text-muted-foreground">
             <tr className="border-b border-border">
-              {["Dia", "Receita líq.", "Encomendas", "COGS", "Anúncios", "ROAS", "Lucro", "Margem", "Reembolsos", "Despesas", "Lucro final"].map((h, i) => (
-                <th key={h} className={cn("px-4 py-3 font-medium", i === 0 ? "text-left" : "text-right")}>{h}</th>
+              <th className="sticky left-0 z-10 bg-card px-4 py-3 text-left font-medium">Dia</th>
+              {cols.map((c) => (
+                <th key={c.label} className="whitespace-nowrap px-4 py-3 text-right font-medium">{c.label}</th>
               ))}
             </tr>
           </thead>
@@ -120,47 +152,29 @@ function WeekReportsInner() {
             {data.days.map(({ d, tracked, r, expenses }) => {
               const tone = tracked ? roasTone(r.roas, r.profit) : null;
               const inMonth = d.date.slice(0, 7) === isoDate(ym.y, ym.m, 1).slice(0, 7);
+              const row: Row = { ...r, gross: d.gross ?? 0, discounts: d.discounts ?? 0, reversals: d.reversals ?? 0, orders: d.orders, aov: d.aov ?? null, cogs: d.cogs, atc: d.atc, checkout: d.checkout, cvr: d.cvr, expenses, finalProfit: r.profit - expenses };
               return (
                 <tr key={d.date} className={cn("border-b border-border", d.date === today && "bg-primary/5", !inMonth && "opacity-60")}>
-                  <td className="whitespace-nowrap px-4 py-3 font-medium">
+                  <td className="sticky left-0 z-10 whitespace-nowrap bg-card px-4 py-3 font-medium">
                     {short(d.date)} <span className="font-normal text-muted-foreground">{WEEKDAYS_SHORT[asDate(d.date).getUTCDay()]}</span>
                   </td>
                   {!tracked ? (
-                    <td colSpan={10} className="px-4 py-3 text-right text-muted-foreground">{d.date > today ? "—" : "Sem dados"}</td>
+                    <td colSpan={cols.length} className="px-4 py-3 text-left text-muted-foreground">{d.date > today ? "—" : "Sem dados"}</td>
                   ) : (
-                    <>
-                      <Num v={fmtMoney(r.netRev)} />
-                      <Num v={fmtInt(d.orders)} />
-                      <Num v={fmtMoney(d.cogs)} />
-                      <Num v={fmtMoney(r.adSpend)} />
-                      <Num v={fmtX(r.roas)} className={toneText(tone)} />
-                      <Num v={fmtMoney(r.profit)} className={toneText(tone)} />
-                      <Num v={fmtPct(r.margin)} className={toneText(tone)} />
-                      <Num v={fmtMoney(d.reversals ?? 0)} />
-                      <Num v={fmtMoney(expenses)} />
-                      <Num v={fmtMoney(r.profit - expenses)} className={cn("font-semibold", r.profit - expenses >= 0 ? "text-emerald-400" : "text-red-400")} />
-                    </>
+                    cols.map((c) => <Num key={c.label} v={c.get(row)} className={c.tone ? toneText(tone) : c.label === "Lucro final" ? (row.finalProfit >= 0 ? "font-semibold text-emerald-400" : "font-semibold text-red-400") : undefined} />)
                   )}
                 </tr>
               );
             })}
             <tr className="bg-[#262d55] font-semibold">
-              <td className="border-l-4 border-l-primary px-4 py-3 text-white">Semana</td>
+              <td className="sticky left-0 z-10 border-l-4 border-l-primary bg-[#262d55] px-4 py-3 text-white">Semana</td>
               {t.days === 0 ? (
-                <td colSpan={10} className="px-4 py-3 text-right text-white/70">Sem dados</td>
+                <td colSpan={cols.length} className="px-4 py-3 text-left text-white/70">Sem dados</td>
               ) : (
-                <>
-                  <Num v={fmtMoney(t.netRev)} />
-                  <Num v={fmtInt(t.orders)} />
-                  <Num v={fmtMoney(t.cogs)} />
-                  <Num v={fmtMoney(t.adSpend)} />
-                  <Num v={fmtX(t.roas)} className={toneText(tTone)} />
-                  <Num v={fmtMoney(t.profit)} className={toneText(tTone)} />
-                  <Num v={fmtPct(t.margin)} className={toneText(tTone)} />
-                  <Num v={fmtMoney(t.reversals)} />
-                  <Num v={fmtMoney(s.expenses)} />
-                  <Num v={fmtMoney(s.finalProfit)} className={s.finalProfit >= 0 ? "text-emerald-400" : "text-red-400"} />
-                </>
+                cols.map((c) => {
+                  const row: Row = { ...wk, expenses: s.expenses, finalProfit: s.finalProfit };
+                  return <Num key={c.label} v={c.get(row)} className={c.tone ? toneText(tTone) : c.label === "Lucro final" ? (s.finalProfit >= 0 ? "text-emerald-400" : "text-red-400") : undefined} />;
+                })
               )}
             </tr>
           </tbody>
