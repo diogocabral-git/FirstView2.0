@@ -18,7 +18,7 @@ import { fmtInt, fmtMoney, fmtPct } from "./format";
 // ---------- colunas ----------
 
 type GroupKey = "revenue" | "costs" | "ads" | "fees" | "result" | "metrics";
-type InputKey = "gross" | "discounts" | "reversals" | "orders" | "aov" | "cogs" | "adsMeta" | "adsGoogle" | "txFee";
+type InputKey = "gross" | "discounts" | "reversals" | "orders" | "aov" | "atc" | "checkout" | "cvr" | "cogs" | "adsMeta" | "adsGoogle" | "txFee";
 type Tone = "pos" | "mid" | "neg" | null;
 
 type Column = {
@@ -26,7 +26,7 @@ type Column = {
   group: GroupKey;
   label: string;
   hint?: string;
-  input?: { field: InputKey; source: Source; integer?: boolean };
+  input?: { field: InputKey; source: Source; integer?: boolean; unit?: string };
   cell?: (d: DayInput, r: DayResult) => string;
   total?: (t: Totals) => string;
   avg?: (a: Averages) => string;
@@ -69,9 +69,9 @@ const columns: Column[] = [
   { key: "profit", group: "result", label: "Lucro", cell: (_, r) => fmtMoney(r.profit), total: (t) => fmtMoney(t.profit), tone: profitTone },
   { key: "margin", group: "result", label: "Margem", cell: (_, r) => fmtPct(r.margin), total: (t) => fmtPct(t.margin), tone: marginTone },
 
-  { key: "atc", group: "metrics", label: "ATC", hint: "Add to cart rate", cell: (d) => fmtPct(d.atc), avg: (a) => fmtPct(a.atc) },
-  { key: "checkout", group: "metrics", label: "Checkout", hint: "Checkout rate", cell: (d) => fmtPct(d.checkout), avg: (a) => fmtPct(a.checkout) },
-  { key: "cvr", group: "metrics", label: "CVR", hint: "Taxa de conversão", cell: (d) => fmtPct(d.cvr), avg: (a) => fmtPct(a.cvr) },
+  { key: "atc", group: "metrics", label: "ATC", hint: "Add to cart rate", input: { field: "atc", source: "manual", unit: "%" }, avg: (a) => fmtPct(a.atc) },
+  { key: "checkout", group: "metrics", label: "Checkout", hint: "Checkout rate", input: { field: "checkout", source: "manual", unit: "%" }, avg: (a) => fmtPct(a.checkout) },
+  { key: "cvr", group: "metrics", label: "CVR", hint: "Taxa de conversão", input: { field: "cvr", source: "manual", unit: "%" }, avg: (a) => fmtPct(a.cvr) },
 ];
 
 const toneClass = (t: Tone) =>
@@ -170,6 +170,7 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   const tracked = days.filter(isTracked);
   const currentFees = feesFor(fees, days.findLast((d) => isTracked(d))?.date ?? today);
   const totals = useMemo(() => sumDays(days, fees), [days, fees]);
+  const monthAvg = useMemo(() => averageDays(days, fees), [days, fees]);
   const previous = useMemo(() => {
     const d = new Date(Date.UTC(ym.y, ym.m - 1, 1));
     const key = monthStorageKey(d.getUTCFullYear(), d.getUTCMonth());
@@ -451,14 +452,15 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
                               )}
                             >
                               {c.input && readOnly ? (
-                                tracked ? <Val text={c.input.integer ? fmtInt(d[c.input.field]) : fmtMoney(c.input.field === "txFee" ? r.txFee : c.input.field === "aov" ? r.aov : d[c.input.field])} /> : <span className="text-muted-foreground/40">—</span>
+                                tracked ? <Val text={c.input.unit === "%" ? fmtPct(d[c.input.field]) : c.input.integer ? fmtInt(d[c.input.field]) : fmtMoney(c.input.field === "txFee" ? r.txFee : c.input.field === "aov" ? r.aov : d[c.input.field])} /> : <span className="text-muted-foreground/40">—</span>
                               ) : c.input ? (
                                 <EditableCell
                                   label={`${c.label} ${d.date}`}
                                   value={d[c.input.field] ?? null}
                                   fallback={c.input.field === "txFee" && tracked ? r.txFee : undefined}
-                                  flagMissing={tracked && c.input.field !== "gross" && c.input.field !== "orders" && c.input.field !== "aov"}
+                                  flagMissing={tracked && c.input.field !== "gross" && c.input.field !== "orders" && c.input.field !== "aov" && c.input.unit !== "%"}
                                   integer={c.input.integer}
+                                  unit={c.input.unit}
                                   source={c.input.source}
                                   disabled={(c.input.field === "adsMeta" && !fees.metaEnabled) || (c.input.field === "adsGoogle" && !fees.googleEnabled)}
                                   onChange={(v) => updateDay(d.date, { [c.input!.field]: v })}
@@ -512,7 +514,7 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
                       .filter((c) => c.group === g.key)
                       .map((c) => (
                         <td key={c.key} className={cn("whitespace-nowrap px-4 py-3 text-right tabular-nums", c.tone && toneClass(c.tone(totals, breakEven)))}>
-                          <Val text={c.total?.(totals)} />
+                          <Val text={c.total?.(totals) ?? c.avg?.(monthAvg)} />
                         </td>
                       ))
                   ),

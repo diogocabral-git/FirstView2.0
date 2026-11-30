@@ -32,10 +32,12 @@ type Props = {
   flagMissing?: boolean;
   /** Número inteiro sem "€" (ex.: nº de encomendas). */
   integer?: boolean;
+  /** Unidade mostrada à direita (por defeito "€"). */
+  unit?: string;
 };
 
 /** Célula com "€" que se pode editar. Grava ao sair do campo ou ao carregar Enter. */
-export function EditableCell({ value, onChange, source = "manual", disabled, label, fallback, flagMissing = true, integer = false }: Props) {
+export function EditableCell({ value, onChange, source = "manual", disabled, label, fallback, flagMissing = true, integer = false, unit = "€" }: Props) {
   const fmt = (v: number | null | undefined) => (integer ? (v === null || v === undefined ? "" : fmtInt(v)) : fmtNum(v));
   const [draft, setDraft] = useState<string | null>(null);
   const missing = flagMissing && value === null && !disabled && fallback === undefined;
@@ -86,7 +88,7 @@ export function EditableCell({ value, onChange, source = "manual", disabled, lab
           !disabled && value === 0 && draft === null && "text-muted-foreground",
         )}
       />
-      <span className={cn("text-xs text-muted-foreground", integer && "invisible")}>€</span>
+      <span className={cn("w-3 text-xs text-muted-foreground", integer && "invisible")}>{unit}</span>
     </div>
   );
 }
