@@ -27,10 +27,66 @@ export function activeStoreId() {
   }
 }
 
+/** Id especial: vista combinada de todas as lojas (só leitura). */
+export const ALL_STORES = "all";
+
+const isScoped = (key: string) => !GLOBAL_KEYS.has(key) && key.startsWith("fv.v2.");
+const keyFor = (key: string, id: string) => (id === "main" ? key : key.replace("fv.v2.", `fv.v2.s.${id}.`));
+
 function scoped(key: string) {
-  if (GLOBAL_KEYS.has(key) || !key.startsWith("fv.v2.")) return key;
-  const id = activeStoreId();
-  return id === "main" ? key : key.replace("fv.v2.", `fv.v2.s.${id}.`);
+  if (!isScoped(key)) return key;
+  return keyFor(key, activeStoreId());
+}
+
+export function isAllStores() {
+  return activeStoreId() === ALL_STORES;
+}
+
+function storeIds(): string[] {
+  try {
+    const raw = localStorage.getItem(STORES_KEY);
+    const list = raw ? (JSON.parse(raw) as Store[]) : [];
+    return list.length ? list.map((s) => s.id) : ["main"];
+  } catch {
+    return ["main"];
+  }
+}
+
+/** Junta os valores de uma chave de cada loja (vista "Todas as lojas"). */
+type Merger = (key: string, perStore: { id: string; value: unknown }[]) => unknown;
+const mergers: { prefix: string; merge: Merger }[] = [];
+export function registerMerger(prefix: string, merge: Merger) {
+  if (!mergers.some((m) => m.prefix === prefix)) mergers.push({ prefix, merge });
+}
+
+function defaultMerge(values: unknown[]): unknown {
+  if (values.every(Array.isArray)) return (values as unknown[][]).flat();
+  if (values.every((v) => v && typeof v === "object")) return Object.assign({}, ...(values as object[]));
+  return values[0];
+}
+
+/** Lê a chave de uma loja concreta (sem fusão). */
+export function readStoreFor<T>(logicalKey: string, id: string, fallback: () => T): T {
+  const raw = localStorage.getItem(keyFor(logicalKey, id));
+  try {
+    return raw === null ? fallback() : (JSON.parse(raw) as T);
+  } catch {
+    return fallback();
+  }
+}
+
+function readAll<T>(logicalKey: string, fallback: () => T): T {
+  const ids = storeIds();
+  const raws = ids.map((id) => localStorage.getItem(keyFor(logicalKey, id)));
+  const sig = JSON.stringify(raws);
+  const cacheKey = `all:${logicalKey}`;
+  const hit = cache.get(cacheKey);
+  if (hit && hit.raw === sig) return hit.value as T;
+  const perStore = ids.map((id) => ({ id, value: readStoreFor(logicalKey, id, fallback) as unknown }));
+  const m = [...mergers].sort((a, b) => b.prefix.length - a.prefix.length).find((x) => logicalKey.startsWith(x.prefix));
+  const value = (m ? m.merge(logicalKey, perStore) : defaultMerge(perStore.map((p) => p.value))) as T;
+  cache.set(cacheKey, { raw: sig, value });
+  return value;
 }
 
 export function setActiveStore(id: string) {
@@ -55,6 +111,7 @@ function subscribe(cb: () => void) {
 }
 
 export function readStore<T>(logicalKey: string, fallback: () => T): T {
+  if (isScoped(logicalKey) && isAllStores()) return readAll(logicalKey, fallback);
   const key = scoped(logicalKey);
   const raw = localStorage.getItem(key);
   const hit = cache.get(key);
@@ -70,6 +127,7 @@ export function readStore<T>(logicalKey: string, fallback: () => T): T {
 }
 
 export function writeStore<T>(logicalKey: string, value: T) {
+  if (isScoped(logicalKey) && isAllStores()) return; // "Todas as lojas" é só para ver
   const key = scoped(logicalKey);
   localStorage.setItem(key, JSON.stringify(value));
   cache.delete(key);
@@ -118,6 +176,7 @@ export function useMounted() {
 export function useActiveStoreName() {
   const [stores] = useStore<Store[]>(STORES_KEY, defaultStores);
   const [active] = useStore<string>(ACTIVE_STORE_KEY, defaultActive);
+  if (active === ALL_STORES) return "Todas as lojas";
   return (stores.find((s) => s.id === active) ?? stores[0])?.name ?? "A minha loja";
 }
 const defaultStores = (): Store[] => [{ id: "main", name: "A minha loja" }];

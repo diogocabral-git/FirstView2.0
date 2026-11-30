@@ -1,3 +1,4 @@
+import { readStoreFor, registerMerger } from "./store";
 // Profit Sheet: tipos, cálculos e dados de exemplo.
 // Os campos marcados como "input" são preenchidos à mão (ou vêm das integrações);
 // tudo o resto é calculado aqui.
@@ -16,6 +17,8 @@ export type DayInput = {
   atc: number | null; // add-to-cart rate (%)
   checkout: number | null; // checkout rate (%)
   cvr: number | null; // conversion rate (%)
+  /** Só na vista "Todas as lojas": valores já calculados com as taxas de cada loja. */
+  fixed?: { metaAgency: number; googleAgency: number; cashback: number };
   note: string;
 };
 
@@ -90,9 +93,9 @@ export function computeDay(d: DayInput, s: FeeSettings): DayResult {
   const adsGoogle = s.googleEnabled ? n(d.adsGoogle) : 0;
   const adSpend = adsMeta + adsGoogle;
   const cashbackBase = fees.cashbackOn === "meta" ? adsMeta : fees.cashbackOn === "google" ? adsGoogle : adSpend;
-  const cashback = (cashbackBase * fees.cashbackPct) / 100;
-  const metaAgency = (adsMeta * fees.metaAgencyPct) / 100;
-  const googleAgency = (adsGoogle * fees.googleAgencyPct) / 100;
+  const cashback = d.fixed ? d.fixed.cashback : (cashbackBase * fees.cashbackPct) / 100;
+  const metaAgency = d.fixed ? d.fixed.metaAgency : (adsMeta * fees.metaAgencyPct) / 100;
+  const googleAgency = d.fixed ? d.fixed.googleAgency : (adsGoogle * fees.googleAgencyPct) / 100;
   const txFee = d.txFee ?? (n(d.gross) * fees.txPct) / 100;
   const totalCost = n(d.cogs) + adSpend + metaAgency + googleAgency + txFee - cashback;
   const profit = netRev - totalCost;
@@ -200,6 +203,60 @@ export function blankMonth(year: number, month: number): DayInput[] {
 
 export const monthStorageKey = (y: number, m: number) => `fv.v2.ps.${y}-${String(m + 1).padStart(2, "0")}`;
 export const FEES_KEY = "fv.v2.ps.fees";
+
+// ---------- vista "Todas as lojas" ----------
+// Os dias de cada loja são somados; as taxas de cada loja são aplicadas antes de somar,
+// por isso a vista combinada usa taxas a zero e os valores já calculados.
+
+registerMerger("fv.v2.ps.", (key, perStore) => {
+  if (key === FEES_KEY) {
+    const all = perStore.map((p) => p.value as FeeSettings);
+    return { ...defaultFeeSettings, metaEnabled: all.some((f) => f.metaEnabled), googleEnabled: all.some((f) => f.googleEnabled) };
+  }
+  const y = Number(key.slice(-7, -3));
+  const m = Number(key.slice(-2)) - 1;
+  const base = blankMonth(y, m);
+  return base.map((day, i) => {
+    const parts = perStore
+      .map((p) => {
+        const days = p.value as DayInput[];
+        const d = days.find((x) => x.date === day.date) ?? days[i];
+        const fees = readStoreFor<FeeSettings>(FEES_KEY, p.id, () => defaultFeeSettings);
+        return d && isTracked(d) ? { d, r: computeDay(d, fees), fees } : null;
+      })
+      .filter((x): x is { d: DayInput; r: DayResult; fees: FeeSettings } => x !== null);
+    if (!parts.length) return day;
+    const sum = (f: (x: (typeof parts)[number]) => number | null) => parts.reduce((s, x) => s + (f(x) ?? 0), 0);
+    const anyVal = (f: (x: (typeof parts)[number]) => number | null) => (parts.some((x) => f(x) !== null) ? sum(f) : null);
+    const mean = (f: (x: (typeof parts)[number]) => number | null) => {
+      const v = parts.map(f).filter((x): x is number => x !== null);
+      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    };
+    const orders = anyVal((x) => x.d.orders);
+    const aovParts = parts.filter((x) => x.d.aov != null);
+    const aovOrders = aovParts.reduce((s, x) => s + (x.d.orders ?? 0), 0);
+    const aov = !aovParts.length ? null
+      : aovOrders > 0 ? aovParts.reduce((s, x) => s + (x.d.aov ?? 0) * (x.d.orders ?? 0), 0) / aovOrders
+      : mean((x) => x.d.aov ?? null);
+    return {
+      ...day,
+      gross: sum((x) => x.d.gross),
+      discounts: anyVal((x) => x.d.discounts),
+      reversals: anyVal((x) => x.d.reversals),
+      orders,
+      aov,
+      cogs: anyVal((x) => x.d.cogs),
+      adsMeta: sum((x) => x.r.adsMeta),
+      adsGoogle: sum((x) => x.r.adsGoogle),
+      txFee: sum((x) => x.r.txFee),
+      atc: mean((x) => x.d.atc),
+      checkout: mean((x) => x.d.checkout),
+      cvr: mean((x) => x.d.cvr),
+      note: parts.map((x) => x.d.note).filter(Boolean).join(" · "),
+      fixed: { metaAgency: sum((x) => x.r.metaAgency), googleAgency: sum((x) => x.r.googleAgency), cashback: sum((x) => x.r.cashback) },
+    };
+  });
+});
 
 export type Averages = Totals & { atc: number | null; checkout: number | null; cvr: number | null };
 

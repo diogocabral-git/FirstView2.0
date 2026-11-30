@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Pencil, Plus, Store as StoreIcon } from "lucide-react";
+import { Check, ChevronDown, Layers, Pencil, Plus, Store as StoreIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ACTIVE_STORE_KEY, setActiveStore, STORES_KEY, useMounted, useStore, type Store } from "@/lib/store";
+import { ACTIVE_STORE_KEY, ALL_STORES, setActiveStore, STORES_KEY, useMounted, useStore, type Store } from "@/lib/store";
 
 const storesFallback = (): Store[] => [{ id: "main", name: "A minha loja" }];
 const activeFallback = () => "main";
@@ -23,7 +23,8 @@ function Switcher() {
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState("");
   const ref = useRef<HTMLDivElement>(null);
-  const current = stores.find((s) => s.id === active) ?? stores[0];
+  const all = active === ALL_STORES;
+  const current = all ? { id: ALL_STORES, name: "Todas as lojas" } : (stores.find((s) => s.id === active) ?? stores[0]);
 
   useEffect(() => {
     if (!open) return;
@@ -68,14 +69,19 @@ function Switcher() {
         onClick={() => (open ? close() : setOpen(true))}
         className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted"
       >
-        <StoreIcon className="size-4 text-muted-foreground" />
+        {all ? <Layers className="size-4 text-muted-foreground" /> : <StoreIcon className="size-4 text-muted-foreground" />}
         {current.name}
         <ChevronDown className="size-4 text-muted-foreground" />
       </button>
 
       {open && (
         <div className="absolute left-0 top-full z-50 mt-1 w-72 rounded-xl border border-border bg-card p-1.5 shadow-xl">
-          <p className="px-2.5 pb-1 pt-1.5 text-xs font-medium uppercase text-muted-foreground">Lojas</p>
+          <button onClick={() => choose(ALL_STORES)} className={cn("flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted", all && "bg-muted")}>
+            <Check className={cn("size-4 text-primary", !all && "invisible")} />
+            Todas as lojas
+            <span className="ml-auto text-xs text-muted-foreground">combinado</span>
+          </button>
+          <p className="mt-1 border-t border-border px-2.5 pb-1 pt-2 text-xs font-medium uppercase text-muted-foreground">Lojas</p>
           {stores.map((s) =>
             editing === s.id ? (
               <form key={s.id} onSubmit={(e) => { e.preventDefault(); rename(s.id); }} className="flex gap-1.5 p-1">
@@ -113,5 +119,17 @@ function Switcher() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Aviso ao lado do seletor quando a vista combinada está ativa. */
+export function AllStoresNotice() {
+  const mounted = useMounted();
+  const [active] = useStore<string>(ACTIVE_STORE_KEY, activeFallback);
+  if (!mounted || active !== ALL_STORES) return null;
+  return (
+    <span className="rounded-md bg-amber-500/15 px-2.5 py-1 text-xs text-amber-300">
+      Vista combinada, só para consultar. Para editar, escolhe uma loja.
+    </span>
   );
 }

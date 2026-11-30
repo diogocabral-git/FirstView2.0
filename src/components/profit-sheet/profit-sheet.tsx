@@ -7,7 +7,7 @@ import {
   computeDay, daysInMonth, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays, weekday,
   type Averages, type DayInput, type DayResult, type FeeSettings, type Totals,
 } from "@/lib/profit-sheet";
-import { readStore, useMounted, useStore, writeStore } from "@/lib/store";
+import { ACTIVE_STORE_KEY, ALL_STORES, readStore, useMounted, useStore, writeStore } from "@/lib/store";
 import { todayInLisbon } from "@/lib/dates";
 import { FeesDialog } from "./fees-dialog";
 import { decodeShare, encodeShare, type SharePayload } from "./share";
@@ -127,7 +127,9 @@ export function ProfitSheet({ shared }: { shared?: SharePayload }) {
 type Filter = "all" | "incomplete" | "profit" | "loss";
 
 function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
-  const readOnly = !!shared;
+  const [activeStore] = useStore<string>(ACTIVE_STORE_KEY, () => "main");
+  const allStores = !shared && activeStore === ALL_STORES;
+  const readOnly = !!shared || allStores;
   const [today] = useState(todayInLisbon);
   const [ym, setYm] = useState(() =>
     shared ? { y: shared.y, m: shared.m } : (consumeImport() ?? { y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }),
@@ -242,8 +244,8 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
     <div className="space-y-6">
       {/* Cabeçalho */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Profit Sheet{readOnly && <span className="ml-2 text-base font-normal text-muted-foreground">· só leitura</span>}</h1>
-        <div className={cn("flex items-center rounded-lg border border-border bg-card", readOnly && "pointer-events-none [&>button]:invisible")}>
+        <h1 className="text-2xl font-semibold">Profit Sheet{readOnly && <span className="ml-2 text-base font-normal text-muted-foreground">· {allStores ? "todas as lojas, só leitura" : "só leitura"}</span>}</h1>
+        <div className={cn("flex items-center rounded-lg border border-border bg-card", !!shared && "pointer-events-none [&>button]:invisible")}>
           <button aria-label="Mês anterior" onClick={() => goMonth(-1)} className="p-2 text-muted-foreground hover:text-foreground">
             <ChevronLeft className="size-4" />
           </button>
