@@ -107,7 +107,7 @@ function DailyReportsInner() {
         </button>
       </div>
 
-      <div className="max-w-2xl space-y-3">
+      <div className="space-y-3">
         {!tracked && (
           <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
             Este dia ainda não tem dados na{" "}
@@ -123,13 +123,20 @@ function DailyReportsInner() {
             </p>
           </div>
 
+          <div className="grid gap-4 lg:grid-cols-2">
           <Section title="Resultado">
             <Stat label="Lucro" value={v(fmtMoney(r?.profit))} tone={tone} big />
             <Stat label="Margem" value={v(fmtPct(r?.margin))} tone={tone} big />
             <Stat label="Custo total" value={v(fmtMoney(r?.totalCost))} big />
           </Section>
+          <Section title="Métricas">
+            <Stat label="ATC" value={v(fmtPct(psDay?.atc))} />
+            <Stat label="Checkout" value={v(fmtPct(psDay?.checkout))} />
+            <Stat label="CVR" value={v(fmtPct(psDay?.cvr))} />
+          </Section>
+          </div>
 
-          <Section title="Receita">
+          <Section title="Receita" wide>
             <Stat label="Receita bruta" value={v(fmtMoney(psDay?.gross))} />
             <Stat label="Descontos" value={v(fmtMoney(psDay?.discounts ?? 0))} />
             <Stat label="Reembolsos" value={v(fmtMoney(psDay?.reversals ?? 0))} />
@@ -138,23 +145,18 @@ function DailyReportsInner() {
             <Stat label="AOV" value={v(fmtMoney(psDay?.aov))} />
           </Section>
 
+          <div className="grid gap-4 lg:grid-cols-2">
           <Section title="Custos">
             <Stat label="COGS" value={v(fmtMoney(psDay?.cogs))} />
             <Stat label="COGS %" value={v(fmtPct(r?.cogPct))} />
             <Stat label="Taxas de transação" value={v(fmtMoney(r?.txFee))} />
           </Section>
-
           <Section title="Anúncios">
             <Stat label="Ads Meta" value={v(fmtMoney(r?.adsMeta))} />
             <Stat label="Ads Google" value={v(fmtMoney(r?.adsGoogle))} />
             <Stat label="Agências" value={v(fmtMoney(r ? r.metaAgency + r.googleAgency : null))} />
           </Section>
-
-          <Section title="Métricas">
-            <Stat label="ATC" value={v(fmtPct(psDay?.atc))} />
-            <Stat label="Checkout" value={v(fmtPct(psDay?.checkout))} />
-            <Stat label="CVR" value={v(fmtPct(psDay?.cvr))} />
-          </Section>
+          </div>
 
           {psDay?.note && (
             <div>
@@ -178,11 +180,11 @@ function DailyReportsInner() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children, wide }: { title: string; children: React.ReactNode; wide?: boolean }) {
   return (
     <div>
       <p className="mb-1.5 text-xs font-semibold uppercase text-zinc-500">{title}</p>
-      <div className="grid grid-cols-3 gap-2">{children}</div>
+      <div className={cn("grid grid-cols-3 gap-2", wide && "lg:grid-cols-6")}>{children}</div>
     </div>
   );
 }
