@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStoreTick } from "@/lib/store";
 import { addDays, dayShort, weekdayShort } from "@/lib/dates";
-import { getDays, getFeeSettings, getReports } from "@/lib/data";
+import { getDays, getFeeSettings } from "@/lib/data";
 import { computeDay, isIncomplete, isTracked } from "@/lib/profit-sheet";
 
 const WINDOW = 30;
@@ -17,14 +17,14 @@ export function CommandCenter({ today }: { today: string }) {
   const data = useMemo(() => {
     void tick;
     const fees = getFeeSettings();
-    const reports = getReports();
     const from = addDays(today, -WINDOW);
     const to = addDays(today, -1);
     const days = getDays(from, to).map((d) => {
       const tracked = isTracked(d);
       return {
         date: d.date,
-        report: !!reports[d.date]?.submittedAt,
+        // o Daily Report é gerado a partir da Profit Sheet: existe quando o dia tem dados
+        report: tracked,
         sheet: tracked && !isIncomplete(d, fees),
         sheetPartial: tracked && isIncomplete(d, fees),
         profit: tracked ? computeDay(d, fees).profit : null,
@@ -45,7 +45,6 @@ export function CommandCenter({ today }: { today: string }) {
     const alerts = days
       .slice(-7)
       .flatMap((d) => [
-        ...(!d.report ? [{ date: d.date, text: "Daily Report por enviar", href: "/daily-reports" }] : []),
         ...(!d.sheet ? [{ date: d.date, text: d.sheetPartial ? "Profit Sheet incompleta" : "Profit Sheet por preencher", href: "/profit-sheet" }] : []),
       ])
       .reverse();
