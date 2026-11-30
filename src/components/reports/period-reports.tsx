@@ -39,7 +39,7 @@ function PeriodReportsInner({ period }: Props) {
       <div>
         <h1 className="text-2xl font-semibold">{title}</h1>
         <p className="text-muted-foreground">
-          Resumo por {unit}, calculado a partir da Profit Sheet, das despesas e dos Daily Reports.
+          Resumo por {unit}, calculado a partir da Profit Sheet e das despesas.
         </p>
       </div>
 
@@ -49,13 +49,12 @@ function PeriodReportsInner({ period }: Props) {
             {period === "week" ? "Semana selecionada" : "Mês selecionado"}: <b className="text-foreground">{current.label}</b>
             {selected === 0 && <span> (em curso)</span>}
           </p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             <Stat label="Receita líquida" value={fmtMoney(current.totals.netRev)} delta={previous && pct(current.totals.netRev, previous.totals.netRev)} />
             <Stat label="Lucro (Profit Sheet)" value={fmtMoney(current.totals.profit)} delta={previous && pct(current.totals.profit, previous.totals.profit)} />
             <Stat label="Despesas" value={fmtMoney(current.expenses)} delta={previous && pct(current.expenses, previous.expenses)} goodWhenUp={false} />
             <Stat label="Lucro final" hint="Lucro da Profit Sheet menos despesas" value={fmtMoney(current.finalProfit)} delta={previous && pct(current.finalProfit, previous.finalProfit)} strong />
             <Stat label="ROAS" value={fmtX(current.totals.roas)} sub={`break-even ${fmtX(current.breakEven)}`} />
-            <Stat label="Daily Reports" value={`${current.reportsSent} / ${current.reportDays}`} sub="dias com report" />
           </div>
         </section>
       )}
@@ -64,7 +63,7 @@ function PeriodReportsInner({ period }: Props) {
         <table className="w-full min-w-[1100px] text-sm">
           <thead className="text-muted-foreground">
             <tr className="border-b border-border">
-              {[period === "week" ? "Semana" : "Mês", "Receita líq.", "COGS", "Anúncios", "Taxas", "ROAS", "Lucro", "Margem", "Reembolsos", "Despesas", "Lucro final", "Reports"].map((h, i) => (
+              {[period === "week" ? "Semana" : "Mês", "Receita líq.", "COGS", "Anúncios", "Taxas", "ROAS", "Lucro", "Margem", "Reembolsos", "Despesas", "Lucro final"].map((h, i) => (
                 <th key={h} className={cn("px-4 py-3 font-medium", i === 0 ? "text-left" : "text-right")}>{h}</th>
               ))}
             </tr>
@@ -82,7 +81,7 @@ function PeriodReportsInner({ period }: Props) {
                 >
                   <td className="whitespace-nowrap px-4 py-3 font-medium">{r.label}</td>
                   {empty ? (
-                    <td colSpan={11} className="px-4 py-3 text-right text-muted-foreground">Sem dados</td>
+                    <td colSpan={10} className="px-4 py-3 text-right text-muted-foreground">Sem dados</td>
                   ) : (
                     <>
                       <td className="px-4 py-3 text-right tabular-nums">{fmtMoney(t.netRev)}</td>
@@ -95,7 +94,6 @@ function PeriodReportsInner({ period }: Props) {
                       <td className="px-4 py-3 text-right tabular-nums">{fmtMoney(t.reversals)} <span className="text-muted-foreground">({fmtPct(r.refundRate)})</span></td>
                       <td className="px-4 py-3 text-right tabular-nums">{fmtMoney(r.expenses)}</td>
                       <td className={cn("px-4 py-3 text-right font-semibold tabular-nums", r.finalProfit >= 0 ? "text-emerald-400" : "text-red-400")}>{fmtMoney(r.finalProfit)}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">{r.reportsSent}/{r.reportDays}</td>
                     </>
                   )}
                 </tr>

@@ -1,5 +1,5 @@
-import { PeriodReports } from "@/components/reports/period-reports";
+import { WeekReports } from "@/components/reports/week-reports";
 
 export default function Page() {
-  return <PeriodReports period="week" />;
+  return <WeekReports />;
 }
