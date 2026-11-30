@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Share2, StickyNote } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Share2, StickyNote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   computeDay, daysInMonth, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays, weekday,
@@ -10,6 +10,7 @@ import {
 import { ACTIVE_STORE_KEY, ALL_STORES, readStore, useMounted, useStore, writeStore } from "@/lib/store";
 import { todayInLisbon } from "@/lib/dates";
 import { FeesDialog } from "./fees-dialog";
+import { MonthPicker } from "@/components/ui/month-picker";
 import { decodeShare, encodeShare, type SharePayload } from "./share";
 import { EditableCell, type Source } from "./editable-cell";
 import { ProfitSummary } from "./summary";
@@ -249,10 +250,17 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
           <button aria-label="Mês anterior" onClick={() => goMonth(-1)} className="p-2 text-muted-foreground hover:text-foreground">
             <ChevronLeft className="size-4" />
           </button>
-          <span className="flex items-center gap-2 border-x border-border px-4 py-1.5 text-sm font-medium first-letter:uppercase">
-            <CalendarDays className="size-4" />
-            {monthLabel.format(new Date(Date.UTC(ym.y, ym.m, 1))).replace(/^./, (c) => c.toUpperCase())}
-          </span>
+          <div className="border-x border-border">
+            <MonthPicker
+              value={ym}
+              disabled={!!shared}
+              label={monthLabel.format(new Date(Date.UTC(ym.y, ym.m, 1))).replace(/^./, (c) => c.toUpperCase())}
+              onChange={(v) => {
+                setYm(v);
+                setFilter("all");
+              }}
+            />
+          </div>
           <button aria-label="Mês seguinte" onClick={() => goMonth(1)} className="p-2 text-muted-foreground hover:text-foreground">
             <ChevronRight className="size-4" />
           </button>

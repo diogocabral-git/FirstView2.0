@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MonthPicker } from "@/components/ui/month-picker";
 import { useMounted, useStoreTick } from "@/lib/store";
-import { addDays, asDate, MONTHS_LONG, shiftMonth, todayInLisbon, weekStart, WEEKDAYS_SHORT } from "@/lib/dates";
+import { addDays, asDate, shiftMonth, todayInLisbon, weekStart, WEEKDAYS_SHORT } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { averageDays, computeDay, daysInMonth, isoDate, isTracked } from "@/lib/profit-sheet";
 import { expensesBetween, statsBetween } from "@/lib/period-stats";
@@ -108,7 +109,16 @@ function WeekReportsInner() {
         </div>
         <div className="flex items-center rounded-lg border border-border bg-card">
           <button aria-label="Mês anterior" onClick={() => goMonth(-1)} className="p-2 hover:bg-muted"><ChevronLeft className="size-4" /></button>
-          <span className="w-40 text-center text-sm font-medium">{MONTHS_LONG[ym.m]} {ym.y}</span>
+          <div className="border-x border-border">
+            <MonthPicker
+              value={ym}
+              onChange={(v) => {
+                setYm(v);
+                const ws = weeksOfMonth(v.y, v.m);
+                setWeekFrom((ws.find((w) => w.from <= today && today <= w.to) ?? ws[0]).from);
+              }}
+            />
+          </div>
           <button aria-label="Mês seguinte" onClick={() => goMonth(1)} className="p-2 hover:bg-muted"><ChevronRight className="size-4" /></button>
         </div>
       </div>
