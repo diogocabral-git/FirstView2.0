@@ -65,13 +65,14 @@ function DashboardInner() {
 }
 
 const shortDate = (iso: string) => `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}/${iso.slice(2, 4)}`;
+const customLabel = (c: Custom) => (c.from === c.to ? shortDate(c.from) : `${shortDate(c.from)} – ${shortDate(c.to)}`);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000) + 1;
 
 function rangeDates(range: Range, today: string, custom: Custom) {
   const yesterday = addDays(today, -1);
   if (range === "custom") {
     const len = daysBetween(custom.from, custom.to);
-    return { from: custom.from, to: custom.to, prevFrom: addDays(custom.from, -len), prevTo: addDays(custom.from, -1), label: `vs ${len} dias anteriores` };
+    return { from: custom.from, to: custom.to, prevFrom: addDays(custom.from, -len), prevTo: addDays(custom.from, -1), label: len === 1 ? "vs dia anterior" : `vs ${len} dias anteriores` };
   }
   if (range === "month") {
     const from = `${today.slice(0, 7)}-01`;
@@ -175,7 +176,7 @@ function Analytics({ today }: { today: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{storeName} · {range === "custom" && `${shortDate(custom.from)} – ${shortDate(custom.to)} · `}{data.r.label}</p>
+        <p className="text-sm text-muted-foreground">{storeName} · {range === "custom" && `${customLabel(custom)} · `}{data.r.label}</p>
         <RangePicker
           range={range}
           custom={custom}
@@ -395,6 +396,7 @@ function Kpi({ label, value, delta, sub, unit = "%" }: { label: string; value: s
 function RangePicker(props: { range: Range; custom: Custom; today: string; onChange: (r: Range, c?: Custom) => void }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Custom>(props.custom);
+  const [single, setSingle] = useState(props.custom.from === props.custom.to);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -406,14 +408,15 @@ function RangePicker(props: { range: Range; custom: Custom; today: string; onCha
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
-  const label = props.range === "custom" ? `${shortDate(props.custom.from)} – ${shortDate(props.custom.to)}` : ranges.find((r) => r.key === props.range)?.label;
-  const valid = draft.from && draft.to && draft.from <= draft.to;
+  const label = props.range === "custom" ? customLabel(props.custom) : ranges.find((r) => r.key === props.range)?.label;
+  const valid = !!draft.from && (single || (!!draft.to && draft.from <= draft.to));
 
   return (
     <div ref={ref} className="relative">
       <button
         onClick={() => {
           setDraft(props.custom);
+          setSingle(props.custom.from === props.custom.to);
           setOpen((o) => !o);
         }}
         className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted"
@@ -442,20 +445,29 @@ function RangePicker(props: { range: Range; custom: Custom; today: string; onCha
               <Check className={cn("size-4 text-primary", props.range !== "custom" && "invisible")} />
               Data personalizada
             </p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="flex rounded-md border border-border p-0.5 text-xs">
+              {[["Um dia", true], ["Intervalo", false]].map(([l, v]) => (
+                <button key={String(l)} onClick={() => setSingle(v as boolean)} className={cn("flex-1 rounded px-2 py-1", single === v ? "bg-muted font-medium" : "text-muted-foreground")}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <div className={cn("grid gap-2", !single && "grid-cols-2")}>
               <label className="text-xs text-muted-foreground">
-                De
+                {single ? "Dia" : "De"}
                 <input type="date" value={draft.from} max={props.today} onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground" />
               </label>
-              <label className="text-xs text-muted-foreground">
-                Até
-                <input type="date" value={draft.to} max={props.today} onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground" />
-              </label>
+              {!single && (
+                <label className="text-xs text-muted-foreground">
+                  Até
+                  <input type="date" value={draft.to} max={props.today} onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground" />
+                </label>
+              )}
             </div>
             <button
               disabled={!valid}
               onClick={() => {
-                props.onChange("custom", draft);
+                props.onChange("custom", single ? { from: draft.from, to: draft.from } : draft);
                 setOpen(false);
               }}
               className="w-full rounded-md bg-primary py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-40"
