@@ -8,7 +8,7 @@ export type DayInput = {
   discounts: number | null; // descontos (Shopify)
   reversals: number | null; // reembolsos/estornos (Shopify)
   orders: number | null; // nº de encomendas (Shopify)
-  aov: number | null; // AOV introduzido à mão (vazio = receita líquida / encomendas)
+  aov: number | null; // AOV introduzido à mão pelo utilizador
   cogs: number | null; // custo dos produtos
   adsMeta: number | null; // gasto Meta Ads
   adsGoogle: number | null; // gasto Google Ads
@@ -99,7 +99,7 @@ export function computeDay(d: DayInput, s: FeeSettings): DayResult {
   return {
     netRev,
     txFee,
-    aov: d.aov ?? (d.orders ? netRev / d.orders : null),
+    aov: d.aov ?? null,
     cogPct: d.cogs === null ? null : ratio(d.cogs * 100, netRev),
     adsMeta,
     adsGoogle,

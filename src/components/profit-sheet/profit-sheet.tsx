@@ -53,7 +53,7 @@ const columns: Column[] = [
   { key: "reversals", group: "revenue", label: "Reembolsos", input: { field: "reversals", source: "shopify" }, total: (t) => fmtMoney(t.reversals) },
   { key: "netRev", group: "revenue", label: "Receita líq.", hint: "Bruta − descontos − reembolsos", cell: (_, r) => fmtMoney(r.netRev), total: (t) => fmtMoney(t.netRev) },
   { key: "orders", group: "revenue", label: "Encomendas", input: { field: "orders", source: "shopify", integer: true }, total: (t) => fmtInt(t.orders) },
-  { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda. Se ficar vazio, usa receita líquida / encomendas", input: { field: "aov", source: "manual" }, total: (t) => fmtMoney(t.aov) },
+  { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda, introduzido por ti", input: { field: "aov", source: "manual" }, total: (t) => fmtMoney(t.aov) },
 
   { key: "cogs", group: "costs", label: "COGS", input: { field: "cogs", source: "manual" }, total: (t) => fmtMoney(t.cogs) },
   { key: "cogPct", group: "costs", label: "COGS %", hint: "COGS / receita líquida", cell: (_, r) => fmtPct(r.cogPct), total: (t) => fmtPct(t.cogPct) },
@@ -456,7 +456,7 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
                                 <EditableCell
                                   label={`${c.label} ${d.date}`}
                                   value={d[c.input.field] ?? null}
-                                  fallback={c.input.field === "txFee" && tracked ? r.txFee : c.input.field === "aov" && tracked && d.orders ? r.netRev / d.orders : undefined}
+                                  fallback={c.input.field === "txFee" && tracked ? r.txFee : undefined}
                                   flagMissing={tracked && c.input.field !== "gross" && c.input.field !== "orders" && c.input.field !== "aov"}
                                   integer={c.input.integer}
                                   source={c.input.source}
