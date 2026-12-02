@@ -6,9 +6,9 @@ import { Archive, ArchiveRestore, ChevronLeft, Eye, ExternalLink, Pencil, Plus, 
 import { cn } from "@/lib/utils";
 import { COMPANIES_KEY, useMounted, useStore, type Company } from "@/lib/store";
 import { dayShort, todayInLisbon } from "@/lib/dates";
-import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
 
 type WatchedProduct = { id: string; name: string; url: string; price: number | null };
+type WatchedCollection = { id: string; name: string; url: string };
 
 type Competitor = {
   id: string;
@@ -22,6 +22,8 @@ type Competitor = {
   archived: boolean;
   lastChecked: string | null;
   products: WatchedProduct[];
+  /** Coleções best sellers da loja. */
+  collections?: WatchedCollection[];
 };
 
 const KEY = "fv.v2.competitors";
@@ -254,7 +256,7 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome da empresa *</span><input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Ex.: Art Prestige LLC" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Site</span><input value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="empresa.com" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: roupa" className={inputCls} /></label>
-        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">País</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Estados Unidos" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Mercado</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Estados Unidos" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4"><span className="text-muted-foreground">Notas</span><textarea rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} placeholder="Como trabalham, que mercados, ofertas…" className={inputCls} /></label>
       </div>
       <div className="flex gap-2">
@@ -414,8 +416,9 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
   onUpdate: (patch: Partial<Competitor>) => void;
 }) {
   const [adding, setAdding] = useState(false);
-  const [p, setP] = useState({ name: "", url: "", price: "" });
+  const [p, setP] = useState({ name: "", url: "" });
   const domain = domainOf(c.url);
+  const collections = c.collections ?? [];
 
   return (
     <div className="flex flex-col rounded-xl border border-border bg-card">
@@ -440,9 +443,17 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
       </div>
 
       <div className="space-y-3 p-4 text-sm">
+        <dl className="grid grid-cols-2 gap-2">
+          <div className="rounded-lg bg-muted/60 px-3 py-2">
+            <dt className="text-xs text-muted-foreground">Nicho</dt>
+            <dd className="truncate font-medium">{c.niche || <span className="text-muted-foreground/60">—</span>}</dd>
+          </div>
+          <div className="rounded-lg bg-muted/60 px-3 py-2">
+            <dt className="text-xs text-muted-foreground">Mercado</dt>
+            <dd className="truncate font-medium">{c.country || <span className="text-muted-foreground/60">—</span>}</dd>
+          </div>
+        </dl>
         <div className="flex flex-wrap gap-2">
-          {c.niche && <span className="rounded bg-muted px-2 py-0.5 text-xs">{c.niche}</span>}
-          {c.country && <span className="rounded bg-muted px-2 py-0.5 text-xs">{c.country}</span>}
           <span className={cn("rounded px-2 py-0.5 text-xs", c.lastChecked === today ? "bg-emerald-500/15 text-emerald-400" : "bg-muted text-muted-foreground")}>
             {c.lastChecked ? `Visto ${c.lastChecked === today ? "hoje" : `a ${dayShort(c.lastChecked)}`}` : "Nunca visto"}
           </span>
@@ -462,15 +473,14 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
       </div>
 
       <div className="mt-auto border-t border-border">
-        <p className="px-4 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">Produtos a seguir</p>
+        <p className="px-4 pt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">Coleções best sellers</p>
         <ul className="divide-y divide-border text-sm">
-          {c.products.map((prod) => (
-            <li key={prod.id} className="group flex items-center justify-between gap-2 px-4 py-2">
-              <a href={href(prod.url)} target="_blank" rel="noreferrer" className="truncate hover:text-primary">{prod.name || prod.url}</a>
-              <span className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">
-                {prod.price !== null && fmtMoney(prod.price)}
-                <button aria-label="Remover produto" onClick={() => onUpdate({ products: c.products.filter((x) => x.id !== prod.id) })} className="invisible hover:text-red-400 group-hover:visible"><X className="size-3.5" /></button>
-              </span>
+          {collections.map((col) => (
+            <li key={col.id} className="group flex items-center justify-between gap-2 px-4 py-2">
+              <a href={href(col.url)} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1.5 hover:text-primary">
+                <span className="truncate">{col.name || col.url}</span> <ExternalLink className="size-3 shrink-0 text-muted-foreground" />
+              </a>
+              <button aria-label="Remover coleção" onClick={() => onUpdate({ collections: collections.filter((x) => x.id !== col.id) })} className="shrink-0 text-muted-foreground hover:text-red-400 md:invisible md:group-hover:visible"><X className="size-3.5" /></button>
             </li>
           ))}
         </ul>
@@ -479,15 +489,14 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
             onSubmit={(e) => {
               e.preventDefault();
               if (!p.url.trim()) return;
-              onUpdate({ products: [...c.products, { id: uid(), name: p.name.trim(), url: p.url.trim(), price: parseNumber(p.price) }] });
-              setP({ name: "", url: "", price: "" });
+              onUpdate({ collections: [...collections, { id: uid(), name: p.name.trim(), url: p.url.trim() }] });
+              setP({ name: "", url: "" });
               setAdding(false);
             }}
-            className="grid gap-2 p-3 sm:grid-cols-[1fr_1fr_90px_auto]"
+            className="grid gap-2 p-3 sm:grid-cols-[1fr_1.4fr_auto]"
           >
-            <input autoFocus placeholder="Nome" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} className={inputCls} />
-            <input placeholder="Link *" value={p.url} onChange={(e) => setP({ ...p, url: e.target.value })} className={inputCls} />
-            <input placeholder="Preço €" inputMode="decimal" value={p.price} onChange={(e) => setP({ ...p, price: e.target.value })} className={inputCls} />
+            <input autoFocus placeholder="Nome (ex.: Vestidos)" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} className={inputCls} />
+            <input placeholder="Link da coleção *" value={p.url} onChange={(e) => setP({ ...p, url: e.target.value })} className={inputCls} />
             <div className="flex gap-1">
               <button className="rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground">OK</button>
               <button type="button" onClick={() => setAdding(false)} className="rounded-lg px-2 text-muted-foreground hover:bg-muted"><X className="size-4" /></button>
@@ -495,7 +504,7 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
           </form>
         ) : (
           <button onClick={() => setAdding(true)} className="flex w-full items-center justify-center gap-1.5 py-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
-            <Plus className="size-3.5" /> Adicionar produto
+            <Plus className="size-3.5" /> Adicionar coleção
           </button>
         )}
       </div>
@@ -553,7 +562,7 @@ function CompetitorForm({ initial, companies, companyId, onSave, onCancel }: {
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome da loja *</span><input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Ex.: Grace" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Site *</span><input value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="loja.com" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: vestidos" className={inputCls} /></label>
-        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">País</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Alemanha" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Mercado</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: França" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-3"><span className="text-muted-foreground">Notas</span><textarea rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} placeholder="Ofertas, ângulos de anúncio, preços…" className={inputCls} /></label>
       </div>
       <div className="flex gap-2">
