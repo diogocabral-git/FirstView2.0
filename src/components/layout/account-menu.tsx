@@ -1,22 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { LogOut } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { emailToUsername } from "@/lib/supabase/username";
+import { useUsername } from "@/lib/supabase/use-username";
 import { signOut } from "@/app/login/actions";
 
 /** Fundo do menu lateral: nome do utilizador e botão para sair. */
 export function AccountMenu() {
-  const [name, setName] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    createClient()
-      .auth.getUser()
-      .then(({ data }) => setName(emailToUsername(data.user?.email)));
-  }, []);
+  const name = useUsername();
 
   const label = name ?? "A minha conta";
   return (
