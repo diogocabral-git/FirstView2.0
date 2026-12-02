@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileSpreadsheet, Wallet, Rss,
-  Eye, Undo2, CreditCard, ShieldAlert, ListTodo, Plug, CalendarDays, CalendarRange, CalendarClock, Landmark, Building2,
+  Eye, Undo2, CreditCard, ShieldAlert, ListTodo, Plug, CalendarDays, CalendarRange, CalendarClock,
   type LucideIcon,
 } from "lucide-react";
 
@@ -44,13 +44,6 @@ export const navigation: NavGroup[] = [
     items: [
       { label: "Tarefas", href: "/tasks", icon: ListTodo, description: "Tarefas da equipa." },
       { label: "Integrações", href: "/integrations", icon: Plug, description: "Ligar Shopify, Meta Ads, Google Ads e Gmail." },
-    ],
-  },
-  {
-    label: "Empresas",
-    items: [
-      { label: "LLC", href: "/llc", icon: Landmark, description: "Empresa LLC (EUA)." },
-      { label: "HK", href: "/hk", icon: Building2, description: "Empresa de Hong Kong." },
     ],
   },
 ];
