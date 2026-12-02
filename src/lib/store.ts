@@ -16,10 +16,10 @@ export const STORES_KEY = "fv.v2.stores";
 export const ACTIVE_STORE_KEY = "fv.v2.activeStore";
 /** Chaves partilhadas por todas as lojas. */
 export const COMPANIES_KEY = "fv.v2.companies";
-const GLOBAL_KEYS = new Set([STORES_KEY, ACTIVE_STORE_KEY, COMPANIES_KEY, "fv.v2.tasks"]);
+const GLOBAL_KEYS = new Set([STORES_KEY, ACTIVE_STORE_KEY, COMPANIES_KEY, "fv.v2.competitors", "fv.v2.tasks"]);
 
-/** Empresa: agrupa lojas (ex.: Art Prestige → Grace, Ingrid). */
-export type Company = { id: string; name: string; storeIds: string[] };
+/** Empresa concorrente: agrupa as lojas dela (ex.: Art Prestige LLC → Grace, Ingrid). */
+export type Company = { id: string; name: string };
 
 export function activeStoreId() {
   if (typeof window === "undefined") return "main";

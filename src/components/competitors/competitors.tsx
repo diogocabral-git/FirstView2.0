@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, ArchiveRestore, Building2, Check, Eye, ExternalLink, Pencil, Plus, Search, Settings2, Store as StoreIcon, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, Building2, Eye, ExternalLink, Pencil, Plus, Search, Store as StoreIcon, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { activeStoreId, COMPANIES_KEY, STORES_KEY, readStoreFor, useMounted, useStore, useStoreFor, writeStoreFor, type Company, type Store } from "@/lib/store";
+import { COMPANIES_KEY, useMounted, useStore, type Company } from "@/lib/store";
 import { dayShort, todayInLisbon } from "@/lib/dates";
 import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
 
@@ -11,6 +11,8 @@ type WatchedProduct = { id: string; name: string; url: string; price: number | n
 
 type Competitor = {
   id: string;
+  /** Empresa concorrente a que a loja pertence. */
+  companyId?: string;
   name: string;
   url: string;
   niche: string;
@@ -43,107 +45,66 @@ export function Competitors() {
   return <Inner />;
 }
 
-const storesFallback = (): Store[] => [{ id: "main", name: "A minha loja" }];
 const companiesFallback = (): Company[] => [];
+const NO_COMPANY = "__none";
 
 function Inner() {
-  const [stores] = useStore<Store[]>(STORES_KEY, storesFallback);
+  const [today] = useState(todayInLisbon);
   const [companies, setCompanies] = useStore<Company[]>(COMPANIES_KEY, companiesFallback);
-  // Começa na empresa/loja que está ativa no topo, se pertencer a alguma empresa.
-  const [sel, setSel] = useState<{ company: string | null; store: string | null }>(() => {
-    const active = activeStoreId();
-    const co = companies.find((c) => c.storeIds.includes(active)) ?? companies[0];
-    const st = co?.storeIds.includes(active) ? active : co?.storeIds.find((id) => stores.some((s) => s.id === id));
-    return { company: co?.id ?? null, store: st ?? null };
-  });
-  const company = companies.find((c) => c.id === sel.company) ?? null;
-  const companyStores = company ? company.storeIds.map((id) => stores.find((s) => s.id === id)).filter((s): s is Store => !!s) : [];
-  const storeId = companyStores.find((s) => s.id === sel.store)?.id ?? companyStores[0]?.id ?? null;
+  const [list, setList] = useStore<Competitor[]>(KEY, empty);
+  const orphans = list.filter((c) => !c.companyId || !companies.some((co) => co.id === c.companyId));
+  const tabs = [...companies, ...(orphans.length ? [{ id: NO_COMPANY, name: "Sem empresa" }] : [])];
 
-  const pickCompany = (id: string) => {
-    const co = companies.find((c) => c.id === id);
-    setSel({ company: id, store: co?.storeIds.find((sid) => stores.some((s) => s.id === sid)) ?? null });
-  };
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Concorrentes</h1>
-        <p className="text-muted-foreground">Escolhe a empresa e a loja para ver os concorrentes que essa loja acompanha.</p>
-      </div>
-      <CompanyPicker
-        companies={companies}
-        setCompanies={setCompanies}
-        stores={stores}
-        company={company}
-        companyStores={companyStores}
-        storeId={storeId}
-        onCompany={pickCompany}
-        onStore={(id) => setSel((s) => ({ ...s, store: id }))}
-      />
-      {storeId ? (
-        <StoreCompetitors
-          key={storeId}
-          storeId={storeId}
-          storeName={companyStores.find((s) => s.id === storeId)?.name ?? ""}
-          onMoved={(id: string) => setSel({ company: companies.find((c) => c.storeIds.includes(id))?.id ?? null, store: id })}
-        />
-      ) : (
-        <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
-          {companies.length === 0 ? "Cria uma empresa para começar." : "Esta empresa ainda não tem lojas. Usa \"Lojas da empresa\" para as escolher."}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CompanyPicker({ companies, setCompanies, stores, company, companyStores, storeId, onCompany, onStore }: {
-  companies: Company[];
-  setCompanies: (next: Company[] | ((prev: Company[]) => Company[])) => void;
-  stores: Store[];
-  company: Company | null;
-  companyStores: Store[];
-  storeId: string | null;
-  onCompany: (id: string) => void;
-  onStore: (id: string) => void;
-}) {
-  const [mode, setMode] = useState<"add" | "rename" | "stores" | null>(companies.length === 0 ? "add" : null);
+  const [companyId, setCompanyId] = useState<string | null>(tabs[0]?.id ?? null);
+  const [storeSel, setStoreSel] = useState<string | null>(null); // null = todas as lojas da empresa
+  const [editing, setEditing] = useState<Competitor | "new" | null>(null);
+  const [mode, setMode] = useState<"add" | "rename" | null>(companies.length === 0 ? "add" : null);
   const [name, setName] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const company = tabs.find((c) => c.id === companyId) ?? tabs[0] ?? null;
+  const inCompany = (c: Competitor) => (company?.id === NO_COMPANY ? orphans.includes(c) : c.companyId === company?.id);
+  const companyStores = company ? list.filter((c) => inCompany(c) && !c.archived) : [];
+  const store = companyStores.find((c) => c.id === storeSel) ?? null;
+
+  const update = (id: string, patch: Partial<Competitor>) => setList((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+
+  const pool = company ? list.filter(inCompany) : [];
+  const visible = pool
+    .filter((c) => c.archived === showArchived)
+    .filter((c) => showArchived || !store || c.id === store.id)
+    .filter((c) => !query || `${c.name} ${c.url} ${c.niche} ${c.country}`.toLowerCase().includes(query.toLowerCase()));
+  const activeCount = pool.filter((c) => !c.archived).length;
+  const stale = pool.filter((c) => !c.archived && (!c.lastChecked || c.lastChecked < new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10))).length;
+
+  function pickCompany(id: string) {
+    setCompanyId(id);
+    setStoreSel(null);
+    setMode(null);
+  }
 
   function saveName() {
     const n = name.trim();
     if (!n) return;
-    if (mode === "rename" && company) {
+    if (mode === "rename" && company && company.id !== NO_COMPANY) {
       setCompanies((prev) => prev.map((c) => (c.id === company.id ? { ...c, name: n } : c)));
-      setMode(null);
     } else {
       const id = `co${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-      setCompanies((prev) => [...prev, { id, name: n, storeIds: [] }]);
-      onCompany(id);
-      setMode("stores");
+      setCompanies((prev) => [...prev, { id, name: n }]);
+      pickCompany(id);
     }
+    setMode(null);
     setName("");
   }
 
-  // Uma loja pertence a uma só empresa: ao marcá-la aqui sai da outra.
-  function toggleStore(id: string) {
-    if (!company) return;
-    const has = company.storeIds.includes(id);
-    setCompanies((prev) =>
-      prev.map((c) =>
-        c.id === company.id
-          ? { ...c, storeIds: has ? c.storeIds.filter((s) => s !== id) : [...c.storeIds, id] }
-          : { ...c, storeIds: has ? c.storeIds : c.storeIds.filter((s) => s !== id) },
-      ),
-    );
-    if (!has) onStore(id);
-  }
-
   function removeCompany() {
-    if (!company) return;
-    setCompanies((prev) => prev.filter((c) => c.id !== company.id));
-    const next = companies.find((c) => c.id !== company.id);
-    if (next) onCompany(next.id);
+    if (!company || company.id === NO_COMPANY) return;
+    const id = company.id;
+    setCompanies((prev) => prev.filter((c) => c.id !== id));
+    setList((prev) => prev.filter((c) => c.companyId !== id));
+    setCompanyId(companies.find((c) => c.id !== id)?.id ?? null);
+    setStoreSel(null);
     setMode(null);
   }
 
@@ -151,150 +112,119 @@ function CompanyPicker({ companies, setCompanies, stores, company, companyStores
     cn("flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm", active ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground");
 
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <span className="w-16 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">Empresa</span>
-        <div className="flex flex-wrap items-center gap-2">
-          {companies.map((c) => (
-            <button key={c.id} onClick={() => { onCompany(c.id); setMode(null); }} className={pill(c.id === company?.id)}>
-              <Building2 className="size-4" /> {c.name}
-            </button>
-          ))}
-          <button onClick={() => { setMode(mode === "add" ? null : "add"); setName(""); }} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-primary hover:bg-muted">
-            <Plus className="size-4" /> Nova empresa
-          </button>
-          {company && (
-            <>
-              <button aria-label="Mudar o nome da empresa" onClick={() => { setMode(mode === "rename" ? null : "rename"); setName(company.name); }} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button>
-              <button onClick={() => setMode(mode === "stores" ? null : "stores")} className={cn("flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm hover:bg-muted", mode === "stores" ? "text-foreground" : "text-muted-foreground")}>
-                <Settings2 className="size-4" /> Lojas da empresa
-              </button>
-            </>
-          )}
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Concorrentes</h1>
+          <p className="text-muted-foreground">Escolhe a empresa concorrente para ver as lojas dela, os produtos e os anúncios na Meta Ad Library.</p>
         </div>
+        {company && (
+          <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
+            <Plus className="size-4" /> Adicionar loja
+          </button>
+        )}
       </div>
 
-      {(mode === "add" || mode === "rename") && (
-        <form onSubmit={(e) => { e.preventDefault(); saveName(); }} className="flex flex-wrap items-center gap-2 sm:pl-[4.5rem]">
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome da empresa (ex.: Art Prestige)" className="w-64 max-w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary" />
-          <button disabled={!name.trim()} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{mode === "add" ? "Criar" : "Guardar"}</button>
-          {companies.length > 0 && <button type="button" onClick={() => setMode(null)} className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>}
-          {mode === "rename" && <button type="button" onClick={removeCompany} className="ml-auto text-sm text-red-400 hover:underline">Apagar empresa</button>}
-        </form>
-      )}
-
-      {mode === "stores" && company && (
-        <div className="rounded-lg border border-border bg-background p-3 sm:ml-[4.5rem]">
-          <p className="mb-2 text-sm text-muted-foreground">Marca as lojas que pertencem a <span className="font-medium text-foreground">{company.name}</span>. As lojas criam-se no seletor do topo.</p>
-          <div className="flex flex-wrap gap-2">
-            {stores.map((s) => {
-              const on = company.storeIds.includes(s.id);
-              const other = !on && companies.find((c) => c.storeIds.includes(s.id));
-              return (
-                <button key={s.id} onClick={() => toggleStore(s.id)} className={pill(on)}>
-                  <span className={cn("flex size-4 items-center justify-center rounded border", on ? "border-primary bg-primary text-primary-foreground" : "border-border")}>{on && <Check className="size-3" />}</span>
-                  {s.name}
-                  {other && <span className="text-xs text-muted-foreground">({other.name})</span>}
-                </button>
-              );
-            })}
-          </div>
-          <button onClick={() => setMode(null)} className="mt-3 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">Feito</button>
-        </div>
-      )}
-
-      {company && companyStores.length > 0 && (
-        <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
-          <span className="w-16 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">Loja</span>
-          <div className="flex flex-wrap gap-2">
-            {companyStores.map((s) => (
-              <button key={s.id} onClick={() => onStore(s.id)} className={pill(s.id === storeId)}>
-                <StoreIcon className="size-4" /> {s.name}
+      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <span className="w-16 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">Empresa</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {tabs.map((c) => (
+              <button key={c.id} onClick={() => pickCompany(c.id)} className={pill(c.id === company?.id)}>
+                <Building2 className="size-4" /> {c.name}
               </button>
             ))}
+            <button onClick={() => { setMode(mode === "add" ? null : "add"); setName(""); }} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-primary hover:bg-muted">
+              <Plus className="size-4" /> Nova empresa
+            </button>
+            {company && company.id !== NO_COMPANY && (
+              <button aria-label="Mudar o nome da empresa" onClick={() => { setMode(mode === "rename" ? null : "rename"); setName(company.name); }} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+                <Pencil className="size-4" />
+              </button>
+            )}
           </div>
         </div>
-      )}
-    </div>
-  );
-}
 
-function StoreCompetitors({ storeId, storeName, onMoved }: { storeId: string; storeName: string; onMoved: (storeId: string) => void }) {
-  const [today] = useState(todayInLisbon);
-  const [list, setList] = useStoreFor<Competitor[]>(KEY, storeId, empty);
-  const [editing, setEditing] = useState<Competitor | "new" | null>(null);
-  const [showArchived, setShowArchived] = useState(false);
-  const [query, setQuery] = useState("");
+        {mode && (
+          <form onSubmit={(e) => { e.preventDefault(); saveName(); }} className="flex flex-wrap items-center gap-2 sm:pl-[4.5rem]">
+            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome da empresa concorrente (ex.: Art Prestige LLC)" className="w-80 max-w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary" />
+            <button disabled={!name.trim()} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{mode === "add" ? "Criar" : "Guardar"}</button>
+            {tabs.length > 0 && <button type="button" onClick={() => setMode(null)} className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>}
+            {mode === "rename" && <button type="button" onClick={removeCompany} className="ml-auto text-sm text-red-400 hover:underline">Apagar empresa e as lojas dela</button>}
+          </form>
+        )}
 
-  const update = (id: string, patch: Partial<Competitor>) => setList((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-
-  const visible = list
-    .filter((c) => c.archived === showArchived)
-    .filter((c) => !query || `${c.name} ${c.url} ${c.niche} ${c.country}`.toLowerCase().includes(query.toLowerCase()));
-  const activeCount = list.filter((c) => !c.archived).length;
-  const stale = list.filter((c) => !c.archived && (!c.lastChecked || c.lastChecked < new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10))).length;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Concorrentes de {storeName}</h2>
-        <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
-          <Plus className="size-4" /> Novo concorrente
-        </button>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
-          <button onClick={() => setShowArchived(false)} className={cn("rounded-md px-3 py-1.5", !showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>A seguir ({activeCount})</button>
-          <button onClick={() => setShowArchived(true)} className={cn("rounded-md px-3 py-1.5", showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>Arquivados ({list.length - activeCount})</button>
-        </div>
-        <div className="flex items-center gap-3">
-          {stale > 0 && !showArchived && <span className="text-sm text-amber-400">{stale} por ver há mais de 7 dias</span>}
-          <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm">
-            <Search className="size-4 text-muted-foreground" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar" className="w-28 bg-transparent outline-none sm:w-40" />
-          </label>
-        </div>
+        {company && (
+          <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
+            <span className="w-16 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">Lojas</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {companyStores.length > 1 && (
+                <button onClick={() => setStoreSel(null)} className={pill(!store)}>Todas ({companyStores.length})</button>
+              )}
+              {companyStores.map((c) => (
+                <button key={c.id} onClick={() => setStoreSel(c.id)} className={pill(store?.id === c.id || companyStores.length === 1)}>
+                  <StoreIcon className="size-4" /> {c.name}
+                </button>
+              ))}
+              <button onClick={() => setEditing("new")} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-primary hover:bg-muted">
+                <Plus className="size-4" /> Adicionar loja
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {editing && (
         <CompetitorForm
           initial={editing === "new" ? null : editing}
-          storeId={storeId}
+          companies={companies}
+          companyId={company && company.id !== NO_COMPANY ? company.id : (companies[0]?.id ?? "")}
           onCancel={() => setEditing(null)}
-          onSave={(c, target) => {
-            if (target === storeId) {
-              setList((prev) => (prev.some((p) => p.id === c.id) ? prev.map((p) => (p.id === c.id ? c : p)) : [...prev, c]));
-            } else {
-              // Mudou de loja: sai desta lista e entra na da outra loja.
-              setList((prev) => prev.filter((p) => p.id !== c.id));
-              const other = readStoreFor<Competitor[]>(KEY, target, empty);
-              writeStoreFor(KEY, target, [...other.filter((p) => p.id !== c.id), c]);
-              onMoved(target);
-            }
+          onSave={(c) => {
+            setList((prev) => (prev.some((p) => p.id === c.id) ? prev.map((p) => (p.id === c.id ? c : p)) : [...prev, c]));
+            if (c.companyId) setCompanyId(c.companyId);
+            setStoreSel(c.id);
             setEditing(null);
           }}
         />
       )}
 
-      {visible.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
-          {showArchived ? "Nenhum concorrente arquivado." : (
-            <>Ainda não estás a seguir nenhuma loja. <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar concorrente</button></>
+      {company && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
+              <button onClick={() => setShowArchived(false)} className={cn("rounded-md px-3 py-1.5", !showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>A seguir ({activeCount})</button>
+              <button onClick={() => setShowArchived(true)} className={cn("rounded-md px-3 py-1.5", showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>Arquivados ({pool.length - activeCount})</button>
+            </div>
+            <div className="flex items-center gap-3">
+              {stale > 0 && !showArchived && <span className="text-sm text-amber-400">{stale} por ver há mais de 7 dias</span>}
+              <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm">
+                <Search className="size-4 text-muted-foreground" />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar" className="w-28 bg-transparent outline-none sm:w-40" />
+              </label>
+            </div>
+          </div>
+
+          {visible.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
+              {showArchived ? "Nenhuma loja arquivada." : (
+                <>{company.name} ainda não tem lojas. <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar loja</button></>
+              )}
+            </div>
+          ) : (
+            <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+              {visible.map((c) => (
+                <CompetitorCard
+                  key={c.id}
+                  c={c}
+                  today={today}
+                  onEdit={() => setEditing(c)}
+                  onDelete={() => setList((prev) => prev.filter((p) => p.id !== c.id))}
+                  onUpdate={(patch) => update(c.id, patch)}
+                />
+              ))}
+            </div>
           )}
-        </div>
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-          {visible.map((c) => (
-            <CompetitorCard
-              key={c.id}
-              c={c}
-              today={today}
-              onEdit={() => setEditing(c)}
-              onDelete={() => setList((prev) => prev.filter((p) => p.id !== c.id))}
-              onUpdate={(patch) => update(c.id, patch)}
-            />
-          ))}
         </div>
       )}
     </div>
@@ -400,18 +330,14 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
 
 const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
 
-function CompetitorForm({ initial, storeId, onSave, onCancel }: {
+function CompetitorForm({ initial, companies, companyId, onSave, onCancel }: {
   initial: Competitor | null;
-  storeId: string;
-  onSave: (c: Competitor, storeId: string) => void;
+  companies: Company[];
+  companyId: string;
+  onSave: (c: Competitor) => void;
   onCancel: () => void;
 }) {
-  const [stores] = useStore<Store[]>(STORES_KEY, storesFallback);
-  const [companies] = useStore<Company[]>(COMPANIES_KEY, companiesFallback);
-  const [where, setWhere] = useState(() => ({ company: companies.find((c) => c.storeIds.includes(storeId))?.id ?? "", store: storeId }));
-  const whereStores = (companies.find((c) => c.id === where.company)?.storeIds ?? [])
-    .map((id) => stores.find((s) => s.id === id))
-    .filter((s): s is Store => !!s);
+  const [company, setCompany] = useState(initial?.companyId && companies.some((c) => c.id === initial.companyId) ? initial.companyId : companyId);
   const [v, setV] = useState({
     name: initial?.name ?? "",
     url: initial?.url ?? "",
@@ -419,7 +345,7 @@ function CompetitorForm({ initial, storeId, onSave, onCancel }: {
     country: initial?.country ?? "",
     notes: initial?.notes ?? "",
   });
-  const valid = v.name.trim() && v.url.trim() && where.store;
+  const valid = v.name.trim() && v.url.trim() && company;
   return (
     <form
       onSubmit={(e) => {
@@ -427,6 +353,7 @@ function CompetitorForm({ initial, storeId, onSave, onCancel }: {
         if (!valid) return;
         onSave({
           id: initial?.id ?? uid(),
+          companyId: company,
           archived: initial?.archived ?? false,
           lastChecked: initial?.lastChecked ?? null,
           products: initial?.products ?? [],
@@ -435,38 +362,24 @@ function CompetitorForm({ initial, storeId, onSave, onCancel }: {
           niche: v.niche.trim(),
           country: v.country.trim(),
           notes: v.notes.trim(),
-        }, where.store);
+        });
       }}
       className="space-y-4 rounded-xl border border-border bg-card p-5"
     >
-      <h3 className="font-semibold">{initial ? "Editar concorrente" : "Novo concorrente"}</h3>
+      <h3 className="font-semibold">{initial ? "Editar loja concorrente" : "Nova loja concorrente"}</h3>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">Empresa *</span>
-          <select
-            value={where.company}
-            onChange={(e) => {
-              const co = companies.find((c) => c.id === e.target.value);
-              setWhere({ company: e.target.value, store: co?.storeIds.find((id) => stores.some((s) => s.id === id)) ?? "" });
-            }}
-            className={inputCls}
-          >
+          <select value={company} onChange={(e) => setCompany(e.target.value)} className={inputCls}>
+            {companies.length === 0 && <option value="">Cria primeiro uma empresa</option>}
             {companies.map((c) => <option key={c.id} value={c.id} className="bg-card">{c.name}</option>)}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted-foreground">Loja *</span>
-          <select value={where.store} onChange={(e) => setWhere({ ...where, store: e.target.value })} className={inputCls}>
-            {whereStores.length === 0 && <option value="">Sem lojas nesta empresa</option>}
-            {whereStores.map((s) => <option key={s.id} value={s.id} className="bg-card">{s.name}</option>)}
-          </select>
-        </label>
-        <div className="hidden lg:col-span-2 lg:block" />
-        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome *</span><input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome da loja *</span><input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Ex.: Grace" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Site *</span><input value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="loja.com" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: vestidos" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">País</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Alemanha" className={inputCls} /></label>
-        <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4"><span className="text-muted-foreground">Notas</span><textarea rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} placeholder="Ofertas, ângulos de anúncio, preços…" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-3"><span className="text-muted-foreground">Notas</span><textarea rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} placeholder="Ofertas, ângulos de anúncio, preços…" className={inputCls} /></label>
       </div>
       <div className="flex gap-2">
         <button disabled={!valid} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
