@@ -133,8 +133,8 @@ function Inner({ config }: { config: CaseConfig }) {
         />
       )}
 
-      <section className={cn("grid gap-4", reasons.length > 0 && "xl:grid-cols-[1fr_320px]")}>
-        <div className="rounded-xl border border-border bg-card">
+      <section className={cn("grid grid-cols-1 gap-4", reasons.length > 0 && "xl:grid-cols-[1fr_320px]")}>
+        <div className="min-w-0 rounded-xl border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
             <div className="flex flex-wrap gap-1 text-sm">
               {[{ key: "all", label: "Todos" }, { key: "open", label: "Em aberto" }, ...config.statuses.map((s) => ({ key: s.key, label: s.label }))].map((f) => (
@@ -145,7 +145,7 @@ function Inner({ config }: { config: CaseConfig }) {
             </div>
             <label className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm">
               <Search className="size-4 text-muted-foreground" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar" className="w-36 bg-transparent outline-none" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar" className="w-28 bg-transparent outline-none sm:w-36" />
             </label>
           </div>
           <div className="overflow-x-auto">

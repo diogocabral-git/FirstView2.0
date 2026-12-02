@@ -67,15 +67,15 @@ function Switcher() {
     <div ref={ref} className="relative">
       <button
         onClick={() => (open ? close() : setOpen(true))}
-        className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted"
+        className="flex max-w-[55vw] items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted md:max-w-none"
       >
         {all ? <Layers className="size-4 text-muted-foreground" /> : <StoreIcon className="size-4 text-muted-foreground" />}
-        {current.name}
+        <span className="truncate">{current.name}</span>
         <ChevronDown className="size-4 text-muted-foreground" />
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-1 w-72 rounded-xl border border-border bg-card p-1.5 shadow-xl">
+        <div className="absolute left-0 top-full z-50 mt-1 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-card p-1.5 shadow-xl">
           <button onClick={() => choose(ALL_STORES)} className={cn("flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted", all && "bg-muted")}>
             <Check className={cn("size-4 text-primary", !all && "invisible")} />
             Todas as lojas
@@ -97,7 +97,7 @@ function Switcher() {
                 <button
                   aria-label={`Mudar o nome de ${s.name}`}
                   onClick={() => { setEditing(s.id); setName(s.name); setAdding(false); }}
-                  className="mr-1 rounded p-1.5 text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100"
+                  className="mr-1 rounded p-1.5 text-muted-foreground hover:text-foreground md:opacity-0 md:group-hover:opacity-100"
                 >
                   <Pencil className="size-3.5" />
                 </button>
@@ -128,8 +128,9 @@ export function AllStoresNotice() {
   const [active] = useStore<string>(ACTIVE_STORE_KEY, activeFallback);
   if (!mounted || active !== ALL_STORES) return null;
   return (
-    <span className="rounded-md bg-amber-500/15 px-2.5 py-1 text-xs text-amber-300">
-      Vista combinada, só para consultar. Para editar, escolhe uma loja.
+    <span className="truncate rounded-md bg-amber-500/15 px-2.5 py-1 text-xs text-amber-300">
+      <span className="md:hidden">Só leitura</span>
+      <span className="hidden md:inline">Vista combinada, só para consultar. Para editar, escolhe uma loja.</span>
     </span>
   );
 }
