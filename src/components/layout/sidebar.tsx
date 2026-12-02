@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Eye } from "lucide-react";
 import { navigation } from "@/lib/nav";
 import { cn } from "@/lib/utils";
+import { AccountMenu } from "./account-menu";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -45,10 +46,7 @@ export function Sidebar() {
         ))}
       </nav>
 
-      <div className="flex items-center gap-3 border-t border-border px-4 py-3">
-        <div className="flex size-8 items-center justify-center rounded-full bg-muted text-xs font-medium">FV</div>
-        <span className="text-sm">A minha conta</span>
-      </div>
+      <AccountMenu />
     </aside>
   );
 }

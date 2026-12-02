@@ -91,6 +91,7 @@ function readAll<T>(logicalKey: string, fallback: () => T): T {
 
 export function setActiveStore(id: string) {
   localStorage.setItem(ACTIVE_STORE_KEY, JSON.stringify(id));
+  writeHook?.(ACTIVE_STORE_KEY, JSON.stringify(id));
   cache.clear();
   listeners.forEach((l) => l());
 }
@@ -126,10 +127,37 @@ export function readStore<T>(logicalKey: string, fallback: () => T): T {
   return value;
 }
 
+// ---------- sincronização com a base de dados (contas de utilizador) ----------
+// Quando há sessão, cada gravação local é também enviada para o Supabase (ver UserDataSync).
+
+type WriteHook = (key: string, raw: string) => void;
+let writeHook: WriteHook | null = null;
+export function setWriteHook(hook: WriteHook | null) {
+  writeHook = hook;
+}
+
+/** Substitui os dados locais pelos que vieram da base de dados. */
+export function hydrateStore(entries: { key: string; raw: string }[], clearFirst: boolean) {
+  if (clearFirst) {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("fv.v2.")) localStorage.removeItem(k);
+  }
+  for (const e of entries) localStorage.setItem(e.key, e.raw);
+  cache.clear();
+  listeners.forEach((l) => l());
+}
+
+export function localEntries() {
+  return Object.keys(localStorage)
+    .filter((k) => k.startsWith("fv.v2."))
+    .map((key) => ({ key, raw: localStorage.getItem(key)! }));
+}
+
 export function writeStore<T>(logicalKey: string, value: T) {
   if (isScoped(logicalKey) && isAllStores()) return; // "Todas as lojas" é só para ver
   const key = scoped(logicalKey);
-  localStorage.setItem(key, JSON.stringify(value));
+  const raw = JSON.stringify(value);
+  localStorage.setItem(key, raw);
+  writeHook?.(key, raw);
   cache.delete(key);
   listeners.forEach((l) => l());
 }

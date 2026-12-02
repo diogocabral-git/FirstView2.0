@@ -2,8 +2,7 @@ import { Suspense } from "react";
 import { Eye } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { signIn } from "./actions";
-import { LoginError } from "./login-error";
+import { LoginForm } from "./login-form";
 
 export default function LoginPage() {
   return (
@@ -15,19 +14,12 @@ export default function LoginPage() {
         </div>
         {!isSupabaseConfigured && (
           <p className="mb-4 rounded-lg bg-muted p-3 text-sm text-muted-foreground">
-            Modo demo: configure o Supabase no ficheiro .env.local para ativar o login.
+            Modo demo: a base de dados ainda não está ligada, por isso o login está desligado.
           </p>
         )}
-        <form action={signIn} className="space-y-3">
-          <input name="email" type="email" required placeholder="Email" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-          <input name="password" type="password" required placeholder="Palavra-passe" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-          <Suspense>
-            <LoginError />
-          </Suspense>
-          <button disabled={!isSupabaseConfigured} className="w-full rounded-lg bg-primary py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
-            Entrar
-          </button>
-        </form>
+        <Suspense>
+          <LoginForm enabled={isSupabaseConfigured} />
+        </Suspense>
       </Card>
     </div>
   );
