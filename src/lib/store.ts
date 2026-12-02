@@ -15,7 +15,11 @@ export type Store = { id: string; name: string };
 export const STORES_KEY = "fv.v2.stores";
 export const ACTIVE_STORE_KEY = "fv.v2.activeStore";
 /** Chaves partilhadas por todas as lojas. */
-const GLOBAL_KEYS = new Set([STORES_KEY, ACTIVE_STORE_KEY, "fv.v2.tasks"]);
+export const COMPANIES_KEY = "fv.v2.companies";
+const GLOBAL_KEYS = new Set([STORES_KEY, ACTIVE_STORE_KEY, COMPANIES_KEY, "fv.v2.tasks"]);
+
+/** Empresa: agrupa lojas (ex.: Art Prestige → Grace, Ingrid). */
+export type Company = { id: string; name: string; storeIds: string[] };
 
 export function activeStoreId() {
   if (typeof window === "undefined") return "main";
@@ -160,6 +164,48 @@ export function writeStore<T>(logicalKey: string, value: T) {
   writeHook?.(key, raw);
   cache.delete(key);
   listeners.forEach((l) => l());
+}
+
+/** Grava a chave de uma loja concreta, independentemente da loja ativa. */
+export function writeStoreFor<T>(logicalKey: string, id: string, value: T) {
+  const key = keyFor(logicalKey, id);
+  const raw = JSON.stringify(value);
+  localStorage.setItem(key, raw);
+  writeHook?.(key, raw);
+  cache.delete(key);
+  cache.delete(`for:${key}`);
+  listeners.forEach((l) => l());
+}
+
+function readCachedFor<T>(logicalKey: string, id: string, fallback: () => T): T {
+  const key = keyFor(logicalKey, id);
+  const raw = localStorage.getItem(key);
+  const hit = cache.get(`for:${key}`);
+  if (hit && hit.raw === raw) return hit.value as T;
+  const value = readStoreFor(logicalKey, id, fallback);
+  cache.set(`for:${key}`, { raw, value });
+  return value;
+}
+
+/** Como useStore, mas para uma loja escolhida (não a ativa). */
+export function useStoreFor<T>(key: string, id: string, fallback: () => T) {
+  const value = useSyncExternalStore(
+    subscribe,
+    () => readCachedFor(key, id, fallback),
+    () => {
+      const k = `for:${key}:${id}`;
+      if (!serverCache.has(k)) serverCache.set(k, fallback());
+      return serverCache.get(k) as T;
+    },
+  );
+  const set = useCallback(
+    (next: T | ((prev: T) => T)) => {
+      const prev = readStoreFor(key, id, fallback);
+      writeStoreFor(key, id, typeof next === "function" ? (next as (p: T) => T)(prev) : next);
+    },
+    [key, id, fallback],
+  );
+  return [value, set] as const;
 }
 
 const serverCache = new Map<string, unknown>();
