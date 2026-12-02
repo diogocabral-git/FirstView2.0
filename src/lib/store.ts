@@ -19,7 +19,7 @@ export const COMPANIES_KEY = "fv.v2.companies";
 const GLOBAL_KEYS = new Set([STORES_KEY, ACTIVE_STORE_KEY, COMPANIES_KEY, "fv.v2.competitors", "fv.v2.tasks"]);
 
 /** Empresa concorrente: agrupa as lojas dela (ex.: Art Prestige LLC → Grace, Ingrid). */
-export type Company = { id: string; name: string };
+export type Company = { id: string; name: string; url?: string; niche?: string; country?: string; notes?: string; archived?: boolean };
 
 export function activeStoreId() {
   if (typeof window === "undefined") return "main";

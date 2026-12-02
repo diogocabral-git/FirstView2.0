@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { Archive, ArchiveRestore, Building2, Eye, ExternalLink, Pencil, Plus, Search, Store as StoreIcon, Trash2, X } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { Archive, ArchiveRestore, ChevronLeft, Eye, ExternalLink, Pencil, Plus, Search, Store as StoreIcon, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COMPANIES_KEY, useMounted, useStore, type Company } from "@/lib/store";
 import { dayShort, todayInLisbon } from "@/lib/dates";
@@ -46,188 +47,362 @@ export function Competitors() {
 }
 
 const companiesFallback = (): Company[] => [];
-const NO_COMPANY = "__none";
+const NO_COMPANY = "sem-empresa";
+
+const staleDate = (today: string) => new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10);
+
+/** Lista de concorrentes de uma empresa (as lojas sem empresa ficam em "Sem empresa"). */
+function useCompanyData() {
+  const [companies, setCompanies] = useStore<Company[]>(COMPANIES_KEY, companiesFallback);
+  const [list, setList] = useStore<Competitor[]>(KEY, empty);
+  const known = new Set(companies.map((c) => c.id));
+  const storesOf = (id: string) => list.filter((c) => (id === NO_COMPANY ? !c.companyId || !known.has(c.companyId) : c.companyId === id));
+  const orphans = storesOf(NO_COMPANY);
+  const all: Company[] = [...companies, ...(orphans.length ? [{ id: NO_COMPANY, name: "Sem empresa" }] : [])];
+  return { companies, setCompanies, list, setList, storesOf, all };
+}
+
+/* ---------------- página inicial: só as empresas ---------------- */
 
 function Inner() {
   const [today] = useState(todayInLisbon);
-  const [companies, setCompanies] = useStore<Company[]>(COMPANIES_KEY, companiesFallback);
-  const [list, setList] = useStore<Competitor[]>(KEY, empty);
-  const orphans = list.filter((c) => !c.companyId || !companies.some((co) => co.id === c.companyId));
-  const tabs = [...companies, ...(orphans.length ? [{ id: NO_COMPANY, name: "Sem empresa" }] : [])];
-
-  const [companyId, setCompanyId] = useState<string | null>(tabs[0]?.id ?? null);
-  const [storeSel, setStoreSel] = useState<string | null>(null); // null = todas as lojas da empresa
-  const [editing, setEditing] = useState<Competitor | "new" | null>(null);
-  const [mode, setMode] = useState<"add" | "rename" | null>(companies.length === 0 ? "add" : null);
-  const [name, setName] = useState("");
+  const { setCompanies, setList, storesOf, all } = useCompanyData();
+  const [editing, setEditing] = useState<Company | "new" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [query, setQuery] = useState("");
 
-  const company = tabs.find((c) => c.id === companyId) ?? tabs[0] ?? null;
-  const inCompany = (c: Competitor) => (company?.id === NO_COMPANY ? orphans.includes(c) : c.companyId === company?.id);
-  const companyStores = company ? list.filter((c) => inCompany(c) && !c.archived) : [];
-  const store = companyStores.find((c) => c.id === storeSel) ?? null;
+  const visible = all
+    .filter((c) => !!c.archived === showArchived)
+    .filter((c) => !query || `${c.name} ${c.url ?? ""} ${c.niche ?? ""} ${c.country ?? ""} ${storesOf(c.id).map((s) => s.name).join(" ")}`.toLowerCase().includes(query.toLowerCase()));
+  const activeCount = all.filter((c) => !c.archived).length;
 
-  const update = (id: string, patch: Partial<Competitor>) => setList((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-
-  const pool = company ? list.filter(inCompany) : [];
-  const visible = pool
-    .filter((c) => c.archived === showArchived)
-    .filter((c) => showArchived || !store || c.id === store.id)
-    .filter((c) => !query || `${c.name} ${c.url} ${c.niche} ${c.country}`.toLowerCase().includes(query.toLowerCase()));
-  const activeCount = pool.filter((c) => !c.archived).length;
-  const stale = pool.filter((c) => !c.archived && (!c.lastChecked || c.lastChecked < new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10))).length;
-
-  function pickCompany(id: string) {
-    setCompanyId(id);
-    setStoreSel(null);
-    setMode(null);
-  }
-
-  function saveName() {
-    const n = name.trim();
-    if (!n) return;
-    if (mode === "rename" && company && company.id !== NO_COMPANY) {
-      setCompanies((prev) => prev.map((c) => (c.id === company.id ? { ...c, name: n } : c)));
-    } else {
-      const id = `co${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-      setCompanies((prev) => [...prev, { id, name: n }]);
-      pickCompany(id);
-    }
-    setMode(null);
-    setName("");
-  }
-
-  function removeCompany() {
-    if (!company || company.id === NO_COMPANY) return;
-    const id = company.id;
-    setCompanies((prev) => prev.filter((c) => c.id !== id));
-    setList((prev) => prev.filter((c) => c.companyId !== id));
-    setCompanyId(companies.find((c) => c.id !== id)?.id ?? null);
-    setStoreSel(null);
-    setMode(null);
-  }
-
-  const pill = (active: boolean) =>
-    cn("flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm", active ? "border-primary bg-primary/15 font-medium text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground");
+  const updateCompany = (id: string, patch: Partial<Company>) => setCompanies((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Concorrentes</h1>
-          <p className="text-muted-foreground">Escolhe a empresa concorrente para ver as lojas dela, os produtos e os anúncios na Meta Ad Library.</p>
+          <p className="text-muted-foreground">As empresas concorrentes que acompanhas. Abre uma para ver as lojas dela.</p>
         </div>
-        {company && (
-          <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
-            <Plus className="size-4" /> Adicionar loja
-          </button>
-        )}
+        <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
+          <Plus className="size-4" /> Nova empresa
+        </button>
       </div>
 
-      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <span className="w-16 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">Empresa</span>
-          <div className="flex flex-wrap items-center gap-2">
-            {tabs.map((c) => (
-              <button key={c.id} onClick={() => pickCompany(c.id)} className={pill(c.id === company?.id)}>
-                <Building2 className="size-4" /> {c.name}
-              </button>
-            ))}
-            <button onClick={() => { setMode(mode === "add" ? null : "add"); setName(""); }} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-primary hover:bg-muted">
-              <Plus className="size-4" /> Nova empresa
-            </button>
-            {company && company.id !== NO_COMPANY && (
-              <button aria-label="Mudar o nome da empresa" onClick={() => { setMode(mode === "rename" ? null : "rename"); setName(company.name); }} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
-                <Pencil className="size-4" />
-              </button>
-            )}
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
+          <button onClick={() => setShowArchived(false)} className={cn("rounded-md px-3 py-1.5", !showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>A seguir ({activeCount})</button>
+          <button onClick={() => setShowArchived(true)} className={cn("rounded-md px-3 py-1.5", showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>Arquivadas ({all.length - activeCount})</button>
         </div>
-
-        {mode && (
-          <form onSubmit={(e) => { e.preventDefault(); saveName(); }} className="flex flex-wrap items-center gap-2 sm:pl-[4.5rem]">
-            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome da empresa concorrente (ex.: Art Prestige LLC)" className="w-80 max-w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary" />
-            <button disabled={!name.trim()} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{mode === "add" ? "Criar" : "Guardar"}</button>
-            {tabs.length > 0 && <button type="button" onClick={() => setMode(null)} className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>}
-            {mode === "rename" && <button type="button" onClick={removeCompany} className="ml-auto text-sm text-red-400 hover:underline">Apagar empresa e as lojas dela</button>}
-          </form>
-        )}
-
-        {company && (
-          <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
-            <span className="w-16 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">Lojas</span>
-            <div className="flex flex-wrap items-center gap-2">
-              {companyStores.length > 1 && (
-                <button onClick={() => setStoreSel(null)} className={pill(!store)}>Todas ({companyStores.length})</button>
-              )}
-              {companyStores.map((c) => (
-                <button key={c.id} onClick={() => setStoreSel(c.id)} className={pill(store?.id === c.id || companyStores.length === 1)}>
-                  <StoreIcon className="size-4" /> {c.name}
-                </button>
-              ))}
-              <button onClick={() => setEditing("new")} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-primary hover:bg-muted">
-                <Plus className="size-4" /> Adicionar loja
-              </button>
-            </div>
-          </div>
-        )}
+        <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm">
+          <Search className="size-4 text-muted-foreground" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar" className="w-28 bg-transparent outline-none sm:w-40" />
+        </label>
       </div>
 
       {editing && (
-        <CompetitorForm
+        <CompanyForm
           initial={editing === "new" ? null : editing}
-          companies={companies}
-          companyId={company && company.id !== NO_COMPANY ? company.id : (companies[0]?.id ?? "")}
           onCancel={() => setEditing(null)}
           onSave={(c) => {
-            setList((prev) => (prev.some((p) => p.id === c.id) ? prev.map((p) => (p.id === c.id ? c : p)) : [...prev, c]));
-            if (c.companyId) setCompanyId(c.companyId);
-            setStoreSel(c.id);
+            setCompanies((prev) => (prev.some((p) => p.id === c.id) ? prev.map((p) => (p.id === c.id ? c : p)) : [...prev, c]));
             setEditing(null);
           }}
         />
       )}
 
-      {company && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
-              <button onClick={() => setShowArchived(false)} className={cn("rounded-md px-3 py-1.5", !showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>A seguir ({activeCount})</button>
-              <button onClick={() => setShowArchived(true)} className={cn("rounded-md px-3 py-1.5", showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>Arquivados ({pool.length - activeCount})</button>
-            </div>
-            <div className="flex items-center gap-3">
-              {stale > 0 && !showArchived && <span className="text-sm text-amber-400">{stale} por ver há mais de 7 dias</span>}
-              <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm">
-                <Search className="size-4 text-muted-foreground" />
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar" className="w-28 bg-transparent outline-none sm:w-40" />
-              </label>
-            </div>
-          </div>
-
-          {visible.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
-              {showArchived ? "Nenhuma loja arquivada." : (
-                <>{company.name} ainda não tem lojas. <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar loja</button></>
-              )}
-            </div>
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-              {visible.map((c) => (
-                <CompetitorCard
-                  key={c.id}
-                  c={c}
-                  today={today}
-                  onEdit={() => setEditing(c)}
-                  onDelete={() => setList((prev) => prev.filter((p) => p.id !== c.id))}
-                  onUpdate={(patch) => update(c.id, patch)}
-                />
-              ))}
-            </div>
+      {visible.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
+          {showArchived ? "Nenhuma empresa arquivada." : (
+            <>Ainda não acompanhas nenhuma empresa. <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar empresa</button></>
           )}
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          {visible.map((c) => (
+            <CompanyCard
+              key={c.id}
+              c={c}
+              stores={storesOf(c.id)}
+              today={today}
+              onEdit={c.id === NO_COMPANY ? undefined : () => setEditing(c)}
+              onArchive={c.id === NO_COMPANY ? undefined : () => updateCompany(c.id, { archived: !c.archived })}
+              onDelete={c.id === NO_COMPANY ? undefined : () => {
+                const n = storesOf(c.id).length;
+                if (n > 0 && !window.confirm(`Apagar ${c.name} e as ${n} lojas dela?`)) return;
+                setCompanies((prev) => prev.filter((p) => p.id !== c.id));
+                setList((prev) => prev.filter((s) => s.companyId !== c.id));
+              }}
+            />
+          ))}
+        </div>
+      )}
+          </div>
+  );
+}
+
+function Logo({ name, url }: { name: string; url?: string }) {
+  const domain = url ? domainOf(url) : "";
+  return domain ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={`https://www.google.com/s2/favicons?domain=${domain}&sz=64`} alt="" className="size-10 shrink-0 rounded-lg bg-muted" />
+  ) : (
+    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-lg font-semibold text-primary">{name.trim().charAt(0).toUpperCase() || "?"}</span>
+  );
+}
+
+function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
+  c: Company;
+  stores: Competitor[];
+  today: string;
+  onEdit?: () => void;
+  onArchive?: () => void;
+  onDelete?: () => void;
+}) {
+  const following = stores.filter((s) => !s.archived);
+  const stale = following.filter((s) => !s.lastChecked || s.lastChecked < staleDate(today)).length;
+  const link = `/competitors/empresa#${c.id}`;
+  return (
+    <div className="flex flex-col rounded-xl border border-border bg-card transition-colors hover:border-primary/50">
+      <div className="flex items-start justify-between gap-3 border-b border-border p-4">
+        <Link href={link} className="flex min-w-0 items-center gap-3">
+          <Logo name={c.name} url={c.url} />
+          <div className="min-w-0">
+            <p className="truncate font-semibold hover:text-primary">{c.name}</p>
+            {c.url ? (
+              <span className="block truncate text-sm text-muted-foreground">{domainOf(c.url)}</span>
+            ) : (
+              <span className="block truncate text-sm text-muted-foreground">{following.length === 1 ? "1 loja" : `${following.length} lojas`}</span>
+            )}
+          </div>
+        </Link>
+        {(onEdit || onArchive || onDelete) && (
+          <div className="flex shrink-0 gap-1">
+            {onEdit && <button aria-label="Editar" onClick={onEdit} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button>}
+            {onArchive && (
+              <button aria-label={c.archived ? "Voltar a seguir" : "Arquivar"} onClick={onArchive} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+                {c.archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />}
+              </button>
+            )}
+            {onDelete && <button aria-label="Apagar" onClick={onDelete} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-3 p-4 text-sm">
+        <div className="flex flex-wrap gap-2">
+          {c.niche && <span className="rounded bg-muted px-2 py-0.5 text-xs">{c.niche}</span>}
+          {c.country && <span className="rounded bg-muted px-2 py-0.5 text-xs">{c.country}</span>}
+          <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">{following.length === 1 ? "1 loja" : `${following.length} lojas`}</span>
+          {stale > 0 && <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-400">{stale} por ver há +7 dias</span>}
+        </div>
+        {c.notes && <p className="line-clamp-2 whitespace-pre-wrap text-muted-foreground">{c.notes}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Link href={link} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
+            <StoreIcon className="size-3.5" /> Ver lojas
+          </Link>
+          {c.id !== NO_COMPANY && (
+            <a href={adLibrary(c.name)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
+              Anúncios na Meta <ExternalLink className="size-3" />
+            </a>
+          )}
+        </div>
+      </div>
+
+      {following.length > 0 && (
+        <div className="mt-auto border-t border-border px-4 py-3">
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Lojas</p>
+          <div className="flex flex-wrap gap-1.5">
+            {following.map((s) => (
+              <Link key={s.id} href={link} className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground">{s.name}</Link>
+            ))}
+          </div>
         </div>
       )}
     </div>
+  );
+}
+
+function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; onSave: (c: Company) => void; onCancel: () => void }) {
+  const [v, setV] = useState({
+    name: initial?.name ?? "",
+    url: initial?.url ?? "",
+    niche: initial?.niche ?? "",
+    country: initial?.country ?? "",
+    notes: initial?.notes ?? "",
+  });
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!v.name.trim()) return;
+        onSave({
+          ...(initial ?? {}),
+          id: initial?.id ?? `co${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+          name: v.name.trim(),
+          url: v.url.trim() || undefined,
+          niche: v.niche.trim() || undefined,
+          country: v.country.trim() || undefined,
+          notes: v.notes.trim() || undefined,
+        });
+      }}
+      className="space-y-4 rounded-xl border border-border bg-card p-5"
+    >
+      <h3 className="font-semibold">{initial ? "Editar empresa" : "Nova empresa concorrente"}</h3>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome da empresa *</span><input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Ex.: Art Prestige LLC" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Site</span><input value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="empresa.com" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: roupa" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">País</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Estados Unidos" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4"><span className="text-muted-foreground">Notas</span><textarea rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} placeholder="Como trabalham, que mercados, ofertas…" className={inputCls} /></label>
+      </div>
+      <div className="flex gap-2">
+        <button disabled={!v.name.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
+        <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
+/* ---------------- página da empresa: as lojas dela ---------------- */
+
+const subscribeHash = (cb: () => void) => {
+  window.addEventListener("hashchange", cb);
+  return () => window.removeEventListener("hashchange", cb);
+};
+
+export function CompanyPage() {
+  const mounted = useMounted();
+  const id = useSyncExternalStore(subscribeHash, () => decodeURIComponent(window.location.hash.slice(1)), () => "");
+  if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
+  return <CompanyInner key={id} id={id} />;
+}
+
+function CompanyInner({ id }: { id: string }) {
+  const [today] = useState(todayInLisbon);
+  const { companies, setCompanies, setList, storesOf, all } = useCompanyData();
+  const company = all.find((c) => c.id === id);
+  const [editing, setEditing] = useState<Competitor | "new" | null>(null);
+  const [editingCompany, setEditingCompany] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [query, setQuery] = useState("");
+
+  if (!company) {
+    return (
+      <div className="space-y-4">
+        <BackLink />
+        <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">Esta empresa já não existe.</div>
+      </div>
+    );
+  }
+
+  const stores = storesOf(company.id);
+  const visible = stores
+    .filter((c) => c.archived === showArchived)
+    .filter((c) => !query || `${c.name} ${c.url} ${c.niche} ${c.country}`.toLowerCase().includes(query.toLowerCase()));
+  const activeCount = stores.filter((c) => !c.archived).length;
+  const stale = stores.filter((c) => !c.archived && (!c.lastChecked || c.lastChecked < staleDate(today))).length;
+  const update = (sid: string, patch: Partial<Competitor>) => setList((prev) => prev.map((c) => (c.id === sid ? { ...c, ...patch } : c)));
+  const real = company.id !== NO_COMPANY;
+
+  return (
+    <div className="space-y-6">
+      <BackLink />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
+          <Logo name={company.name} url={company.url} />
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 text-2xl font-semibold">
+              <span className="truncate">{company.name}</span>
+              {real && (
+                <button aria-label="Editar empresa" onClick={() => setEditingCompany((x) => !x)} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button>
+              )}
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              {company.url && (
+                <a href={href(company.url)} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-primary">{domainOf(company.url)} <ExternalLink className="size-3" /></a>
+              )}
+              {company.niche && <span className="rounded bg-muted px-2 py-0.5 text-xs text-foreground">{company.niche}</span>}
+              {company.country && <span className="rounded bg-muted px-2 py-0.5 text-xs text-foreground">{company.country}</span>}
+              <span>{activeCount === 1 ? "1 loja" : `${activeCount} lojas`}</span>
+            </div>
+          </div>
+        </div>
+        <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
+          <Plus className="size-4" /> Adicionar loja
+        </button>
+      </div>
+      {company.notes && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{company.notes}</p>}
+
+      {editingCompany && real && (
+        <CompanyForm
+          initial={company}
+          onCancel={() => setEditingCompany(false)}
+          onSave={(c) => {
+            setCompanies((prev) => prev.map((p) => (p.id === c.id ? c : p)));
+            setEditingCompany(false);
+          }}
+        />
+      )}
+
+      {editing && (
+        <CompetitorForm
+          initial={editing === "new" ? null : editing}
+          companies={companies}
+          companyId={real ? company.id : (companies[0]?.id ?? "")}
+          onCancel={() => setEditing(null)}
+          onSave={(c) => {
+            setList((prev) => (prev.some((p) => p.id === c.id) ? prev.map((p) => (p.id === c.id ? c : p)) : [...prev, c]));
+            setEditing(null);
+          }}
+        />
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
+          <button onClick={() => setShowArchived(false)} className={cn("rounded-md px-3 py-1.5", !showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>A seguir ({activeCount})</button>
+          <button onClick={() => setShowArchived(true)} className={cn("rounded-md px-3 py-1.5", showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>Arquivadas ({stores.length - activeCount})</button>
+        </div>
+        <div className="flex items-center gap-3">
+          {stale > 0 && !showArchived && <span className="text-sm text-amber-400">{stale} por ver há mais de 7 dias</span>}
+          <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm">
+            <Search className="size-4 text-muted-foreground" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar" className="w-28 bg-transparent outline-none sm:w-40" />
+          </label>
+        </div>
+      </div>
+
+      {visible.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
+          {showArchived ? "Nenhuma loja arquivada." : (
+            <>{company.name} ainda não tem lojas. <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar loja</button></>
+          )}
+        </div>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+          {visible.map((c) => (
+            <div key={c.id} id={c.id} className="scroll-mt-20">
+              <CompetitorCard
+                c={c}
+                today={today}
+                onEdit={() => setEditing(c)}
+                onDelete={() => setList((prev) => prev.filter((p) => p.id !== c.id))}
+                onUpdate={(patch) => update(c.id, patch)}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BackLink() {
+  return (
+    <Link href="/competitors" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+      <ChevronLeft className="size-4" /> Empresas concorrentes
+    </Link>
   );
 }
 
