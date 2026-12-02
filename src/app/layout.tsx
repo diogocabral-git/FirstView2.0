@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FirstView",
+  title: "BCBase",
   description: "Plataforma de gestão de dados do negócio",
 };
 

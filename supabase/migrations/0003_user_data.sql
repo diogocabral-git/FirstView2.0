@@ -1,4 +1,4 @@
--- FirstView: contas de utilizador e dados de cada utilizador.
+-- BCBase: contas de utilizador e dados de cada utilizador.
 -- Colar no SQL Editor do Supabase (depois de 0001 e 0002) e carregar em Run.
 
 -- Nome de utilizador de cada conta (o login é feito com nome de utilizador + password).

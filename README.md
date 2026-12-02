@@ -1,4 +1,4 @@
-# FirstView
+# BCBase
 
 Plataforma web para acompanhar os dados do negócio de e-commerce num só sítio: receita, lucro, ROAS, despesas, reembolsos, disputas e apoio ao cliente, com dados da Shopify, Meta Ads, Google Ads e Gmail.
 

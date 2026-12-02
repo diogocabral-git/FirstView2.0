@@ -1,4 +1,4 @@
--- FirstView: esquema inicial
+-- BCBase: esquema inicial
 -- Aplicar com `supabase db push` ou colando no SQL Editor do Supabase.
 
 create extension if not exists "pgcrypto";

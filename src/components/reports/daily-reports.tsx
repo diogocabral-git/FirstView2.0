@@ -117,7 +117,7 @@ function DailyReportsInner() {
 
         <div ref={cardRef} className="space-y-4 rounded-xl bg-white p-6 text-sm text-zinc-900">
           <div>
-            <p className="text-xs font-semibold tracking-wide text-indigo-600">FIRSTVIEW · DAILY REPORT</p>
+            <p className="text-xs font-semibold tracking-wide text-indigo-600">BCBASE · DAILY REPORT</p>
             <p className="mt-1 text-lg font-bold">
               {WEEKDAYS_LONG[d.getUTCDay()]}, {d.getUTCDate()} de {MONTHS_LONG[d.getUTCMonth()].toLowerCase()} de {d.getUTCFullYear()}
             </p>

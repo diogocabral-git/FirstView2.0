@@ -14,7 +14,7 @@ export function Sidebar() {
     <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-border bg-card md:flex">
       <div className="flex h-16 items-center gap-2 px-5">
         <Eye className="size-6 text-primary" />
-        <span className="text-lg font-semibold">FirstView</span>
+        <span className="text-lg font-semibold">BCBase</span>
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 pb-4">

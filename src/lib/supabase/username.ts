@@ -1,6 +1,6 @@
 // O Supabase identifica as contas por email. Para entrar só com nome de utilizador,
 // cada nome é convertido num email interno (nunca recebe mensagens).
-export const USERNAME_DOMAIN = "users.firstview.app";
+export const USERNAME_DOMAIN = "users.bcbase.app";
 
 export const normalizeUsername = (u: string) => u.trim().toLowerCase();
 export const isValidUsername = (u: string) => /^[a-z0-9._-]{3,30}$/.test(u);

@@ -10,7 +10,7 @@ export default function LoginPage() {
       <Card className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-2">
           <Eye className="size-6 text-primary" />
-          <span className="text-lg font-semibold">FirstView</span>
+          <span className="text-lg font-semibold">BCBase</span>
         </div>
         {!isSupabaseConfigured && (
           <p className="mb-4 rounded-lg bg-muted p-3 text-sm text-muted-foreground">

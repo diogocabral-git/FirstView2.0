@@ -1,6 +1,6 @@
 import { SharedProfitSheet } from "./shared";
 
-export const metadata = { title: "Profit Sheet partilhada · FirstView" };
+export const metadata = { title: "Profit Sheet partilhada · BCBase" };
 
 export default function SharedProfitSheetPage() {
   return (
