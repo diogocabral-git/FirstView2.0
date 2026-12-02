@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Archive, ArchiveRestore, Building2, Check, Eye, ExternalLink, Pencil, Plus, Search, Settings2, Store as StoreIcon, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { activeStoreId, COMPANIES_KEY, STORES_KEY, useMounted, useStore, useStoreFor, type Company, type Store } from "@/lib/store";
+import { activeStoreId, COMPANIES_KEY, STORES_KEY, readStoreFor, useMounted, useStore, useStoreFor, writeStoreFor, type Company, type Store } from "@/lib/store";
 import { dayShort, todayInLisbon } from "@/lib/dates";
 import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
 
@@ -50,7 +50,7 @@ function Inner() {
   const [stores] = useStore<Store[]>(STORES_KEY, storesFallback);
   const [companies, setCompanies] = useStore<Company[]>(COMPANIES_KEY, companiesFallback);
   // Começa na empresa/loja que está ativa no topo, se pertencer a alguma empresa.
-  const [sel, setSel] = useState(() => {
+  const [sel, setSel] = useState<{ company: string | null; store: string | null }>(() => {
     const active = activeStoreId();
     const co = companies.find((c) => c.storeIds.includes(active)) ?? companies[0];
     const st = co?.storeIds.includes(active) ? active : co?.storeIds.find((id) => stores.some((s) => s.id === id));
@@ -82,7 +82,12 @@ function Inner() {
         onStore={(id) => setSel((s) => ({ ...s, store: id }))}
       />
       {storeId ? (
-        <StoreCompetitors key={storeId} storeId={storeId} storeName={companyStores.find((s) => s.id === storeId)?.name ?? ""} />
+        <StoreCompetitors
+          key={storeId}
+          storeId={storeId}
+          storeName={companyStores.find((s) => s.id === storeId)?.name ?? ""}
+          onMoved={(id: string) => setSel({ company: companies.find((c) => c.storeIds.includes(id))?.id ?? null, store: id })}
+        />
       ) : (
         <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
           {companies.length === 0 ? "Cria uma empresa para começar." : "Esta empresa ainda não tem lojas. Usa \"Lojas da empresa\" para as escolher."}
@@ -214,7 +219,7 @@ function CompanyPicker({ companies, setCompanies, stores, company, companyStores
   );
 }
 
-function StoreCompetitors({ storeId, storeName }: { storeId: string; storeName: string }) {
+function StoreCompetitors({ storeId, storeName, onMoved }: { storeId: string; storeName: string; onMoved: (storeId: string) => void }) {
   const [today] = useState(todayInLisbon);
   const [list, setList] = useStoreFor<Competitor[]>(KEY, storeId, empty);
   const [editing, setEditing] = useState<Competitor | "new" | null>(null);
@@ -255,9 +260,18 @@ function StoreCompetitors({ storeId, storeName }: { storeId: string; storeName: 
       {editing && (
         <CompetitorForm
           initial={editing === "new" ? null : editing}
+          storeId={storeId}
           onCancel={() => setEditing(null)}
-          onSave={(c) => {
-            setList((prev) => (prev.some((p) => p.id === c.id) ? prev.map((p) => (p.id === c.id ? c : p)) : [...prev, c]));
+          onSave={(c, target) => {
+            if (target === storeId) {
+              setList((prev) => (prev.some((p) => p.id === c.id) ? prev.map((p) => (p.id === c.id ? c : p)) : [...prev, c]));
+            } else {
+              // Mudou de loja: sai desta lista e entra na da outra loja.
+              setList((prev) => prev.filter((p) => p.id !== c.id));
+              const other = readStoreFor<Competitor[]>(KEY, target, empty);
+              writeStoreFor(KEY, target, [...other.filter((p) => p.id !== c.id), c]);
+              onMoved(target);
+            }
             setEditing(null);
           }}
         />
@@ -386,7 +400,18 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
 
 const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
 
-function CompetitorForm({ initial, onSave, onCancel }: { initial: Competitor | null; onSave: (c: Competitor) => void; onCancel: () => void }) {
+function CompetitorForm({ initial, storeId, onSave, onCancel }: {
+  initial: Competitor | null;
+  storeId: string;
+  onSave: (c: Competitor, storeId: string) => void;
+  onCancel: () => void;
+}) {
+  const [stores] = useStore<Store[]>(STORES_KEY, storesFallback);
+  const [companies] = useStore<Company[]>(COMPANIES_KEY, companiesFallback);
+  const [where, setWhere] = useState(() => ({ company: companies.find((c) => c.storeIds.includes(storeId))?.id ?? "", store: storeId }));
+  const whereStores = (companies.find((c) => c.id === where.company)?.storeIds ?? [])
+    .map((id) => stores.find((s) => s.id === id))
+    .filter((s): s is Store => !!s);
   const [v, setV] = useState({
     name: initial?.name ?? "",
     url: initial?.url ?? "",
@@ -394,7 +419,7 @@ function CompetitorForm({ initial, onSave, onCancel }: { initial: Competitor | n
     country: initial?.country ?? "",
     notes: initial?.notes ?? "",
   });
-  const valid = v.name.trim() && v.url.trim();
+  const valid = v.name.trim() && v.url.trim() && where.store;
   return (
     <form
       onSubmit={(e) => {
@@ -410,13 +435,34 @@ function CompetitorForm({ initial, onSave, onCancel }: { initial: Competitor | n
           niche: v.niche.trim(),
           country: v.country.trim(),
           notes: v.notes.trim(),
-        });
+        }, where.store);
       }}
       className="space-y-4 rounded-xl border border-border bg-card p-5"
     >
       <h3 className="font-semibold">{initial ? "Editar concorrente" : "Novo concorrente"}</h3>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome *</span><input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-muted-foreground">Empresa *</span>
+          <select
+            value={where.company}
+            onChange={(e) => {
+              const co = companies.find((c) => c.id === e.target.value);
+              setWhere({ company: e.target.value, store: co?.storeIds.find((id) => stores.some((s) => s.id === id)) ?? "" });
+            }}
+            className={inputCls}
+          >
+            {companies.map((c) => <option key={c.id} value={c.id} className="bg-card">{c.name}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="text-muted-foreground">Loja *</span>
+          <select value={where.store} onChange={(e) => setWhere({ ...where, store: e.target.value })} className={inputCls}>
+            {whereStores.length === 0 && <option value="">Sem lojas nesta empresa</option>}
+            {whereStores.map((s) => <option key={s.id} value={s.id} className="bg-card">{s.name}</option>)}
+          </select>
+        </label>
+        <div className="hidden lg:col-span-2 lg:block" />
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome *</span><input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Site *</span><input value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="loja.com" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: vestidos" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">País</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Alemanha" className={inputCls} /></label>
