@@ -21,7 +21,7 @@ export function AccountMenu() {
   const label = name ?? "A minha conta";
   return (
     <div className="flex items-center gap-3 border-t border-border px-4 py-3">
-      <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium uppercase">{label.slice(0, 2)}</div>
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium uppercase">{name ? name.slice(0, 2) : "BC"}</div>
       <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
       {isSupabaseConfigured && (
         <form action={async () => {
