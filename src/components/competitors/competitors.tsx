@@ -86,7 +86,7 @@ function Inner() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Concorrentes</h1>
+          <h1 className="text-2xl font-semibold">Competitors</h1>
           <p className="text-muted-foreground">As empresas concorrentes que acompanhas. Abre uma para ver as lojas dela.</p>
         </div>
         <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">

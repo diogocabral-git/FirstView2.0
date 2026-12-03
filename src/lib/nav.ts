@@ -20,7 +20,7 @@ export const navigation: NavGroup[] = [
     label: "Marketing",
     items: [
       { label: "Product Feed", href: "/product-feed", icon: Rss, description: "Feed de produtos para Meta e Google." },
-      { label: "Concorrentes", href: "/competitors", icon: Eye, description: "Acompanhamento de lojas e anúncios concorrentes." },
+      { label: "Competitors", href: "/competitors", icon: Eye, description: "Acompanhamento de lojas e anúncios concorrentes." },
     ],
   },
   {
