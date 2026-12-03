@@ -185,6 +185,7 @@ function Inner({ config }: { config: CaseConfig }) {
     .sort((a, b) => b.date.localeCompare(a.date));
 
   const tableFields = config.fields.filter((f) => f.inTable);
+  const unseen = config.approval ? unseenDecisions(records, log).length : 0;
   const pageCur = (() => {
     const counts = new Map<string, number>();
     for (const r of monthRecords.length ? monthRecords : records) counts.set(curOf(config, r), (counts.get(curOf(config, r)) ?? 0) + 1);
@@ -311,7 +312,7 @@ function Inner({ config }: { config: CaseConfig }) {
               {[
                 ...(config.noAllFilter ? [] : [{ key: "all", label: "Todos" }]),
                 ...(config.statuses.length > 2 || config.noAllFilter ? [{ key: "open", label: "Em aberto" }] : []),
-                ...(config.approval ? [{ key: "ap:pending", label: "À espera de aprovação" }, { key: "decisions", label: "Aprovadas" }] : []),
+                ...(config.approval ? [{ key: "ap:pending", label: "À espera de aprovação" }, { key: "decisions", label: unseen ? `Aprovadas (${unseen})` : "Aprovadas" }] : []),
                 ...(config.outcome
                   ? [{ key: "out:Ganha", label: "Resolvidas a favor" }, { key: "out:Perdida", label: "Perdidas" }]
                   : config.statuses.filter((s) => !((config.statuses.length > 2 || config.noAllFilter) && s.key === "open")).map((s) => ({ key: s.key, label: s.label }))),
@@ -327,7 +328,16 @@ function Inner({ config }: { config: CaseConfig }) {
             </label>
           </div>
           {statusFilter === "decisions" ? (
-            <Decisions config={config} records={records} log={log} query={query} onOpen={openCase} />
+            <Decisions
+              config={config}
+              records={records}
+              log={log}
+              query={query}
+              onOpen={(id, seenAt) => {
+                setRecords((prev) => prev.map((p) => (p.id === id ? { ...p, decisionSeenAt: seenAt } : p)));
+                openCase(id);
+              }}
+            />
           ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-sm">
@@ -598,27 +608,29 @@ export function CaseFields({ config, record, className, wide }: { config: CaseCo
   );
 }
 
-/** Decisões do dono (aprovar/recusar reembolso ou reabertura) com as notas que deixou, mais recentes primeiro. */
-function Decisions({ config, records, log, query, onOpen }: { config: CaseConfig; records: CaseRecord[]; log: CaseLog; query: string; onOpen: (id: string) => void }) {
-  const isDecision = (e: CaseLogEntry) => e.kind === "status" && /^(Reembolso (aprovado|recusado)|Reabertura (aprovada|recusada))/.test(e.text);
-  const items = records
-    .filter((r) => matchesSearch(r, query))
-    .flatMap((r) =>
-      (log[r.id] ?? []).filter(isDecision).map((d) => ({
-        r,
-        d,
-        notes: (log[r.id] ?? []).filter((e) => e.kind === "note" && e.at === d.at).map((e) => e.text),
-      })),
-    )
+const isDecision = (e: CaseLogEntry) => e.kind === "status" && /^(Reembolso (aprovado|recusado)|Reabertura (aprovada|recusada))/.test(e.text);
+/** Última decisão do dono em cada caso que ainda não foi aberta pela equipa. */
+function unseenDecisions(records: CaseRecord[], log: CaseLog) {
+  return records
+    .flatMap((r) => {
+      const d = (log[r.id] ?? []).filter(isDecision).sort((a, b) => b.at.localeCompare(a.at))[0];
+      if (!d || (typeof r.decisionSeenAt === "string" && r.decisionSeenAt >= d.at)) return [];
+      return [{ r, d, notes: (log[r.id] ?? []).filter((e) => e.kind === "note" && e.at === d.at).map((e) => e.text) }];
+    })
     .sort((a, b) => b.d.at.localeCompare(a.d.at));
-  if (items.length === 0) return <p className="px-4 py-12 text-center text-sm text-muted-foreground">Ainda não há decisões nas aprovações.</p>;
+}
+
+/** Decisões do dono (aprovar/recusar reembolso ou reabertura) com as notas que deixou, mais recentes primeiro. */
+function Decisions({ config, records, log, query, onOpen }: { config: CaseConfig; records: CaseRecord[]; log: CaseLog; query: string; onOpen: (id: string, seenAt: string) => void }) {
+  const items = unseenDecisions(records, log).filter(({ r }) => matchesSearch(r, query));
+  if (items.length === 0) return <p className="px-4 py-12 text-center text-sm text-muted-foreground">Não há respostas novas das aprovações.</p>;
   return (
     <ul className="divide-y divide-border">
       {items.map(({ r, d, notes }) => {
         const ok = /aprovad/.test(d.text);
         return (
           <li key={`${r.id}-${d.at}`}>
-            <button onClick={() => onOpen(r.id)} className="flex w-full flex-wrap items-start gap-x-4 gap-y-1 px-4 py-3 text-left text-sm hover:bg-muted/40">
+            <button onClick={() => onOpen(r.id, d.at)} className="flex w-full flex-wrap items-start gap-x-4 gap-y-1 px-4 py-3 text-left text-sm hover:bg-muted/40">
               <span className={cn("rounded-md px-2 py-1 text-xs font-medium", toneClass[ok ? "good" : "bad"])}>{d.text.split(":")[0]}</span>
               <span className="min-w-0 flex-1">
                 <span className="font-medium">{String(r.order ?? "")}</span>
