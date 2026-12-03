@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, MessageSquarePlus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, MessageSquarePlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMounted, useStore, useStoreTick } from "@/lib/store";
 import { addDays, dayShort, MONTHS_LONG, shiftMonth, todayInLisbon } from "@/lib/dates";
@@ -35,8 +37,9 @@ function Inner({ config }: { config: CaseConfig }) {
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>("all");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CaseRecord | "new" | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [log, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
+  const router = useRouter();
+  const openCase = (id: string) => router.push(`${caseHref(config)}#${encodeURIComponent(id)}`);
+  const [, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
   const username = useUsername();
   const amountLabel = config.amountLabel ?? "Valor";
 
@@ -54,7 +57,6 @@ function Inner({ config }: { config: CaseConfig }) {
       delete next[id];
       return next;
     });
-    if (openId === id) setOpenId(null);
   };
 
   const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
@@ -161,21 +163,8 @@ function Inner({ config }: { config: CaseConfig }) {
             else if (existing.status !== rec.status) addLog(rec.id, "status", `Estado: ${statusOf(existing.status).label} → ${statusOf(rec.status).label}`);
             else addLog(rec.id, "edited", "Dados atualizados");
             setEditing(null);
-            setOpenId(rec.id);
+            if (!existing) openCase(rec.id);
           }}
-        />
-      )}
-
-      {!editing && openId && records.some((r) => r.id === openId) && (
-        <CaseDetail
-          config={config}
-          record={records.find((r) => r.id === openId)!}
-          entries={log[openId] ?? []}
-          statusOf={statusOf}
-          onStatus={(next) => changeStatus(records.find((r) => r.id === openId)!, next)}
-          onNote={(text) => addLog(openId, "note", text)}
-          onEdit={() => setEditing(records.find((r) => r.id === openId)!)}
-          onClose={() => setOpenId(null)}
         />
       )}
 
@@ -217,7 +206,7 @@ function Inner({ config }: { config: CaseConfig }) {
                 {visible.map((r) => {
                   const st = statusOf(r.status);
                   return (
-                    <tr key={r.id} onClick={() => { setEditing(null); setOpenId(r.id); }} className={cn("group cursor-pointer border-b border-border last:border-0 hover:bg-muted/40", openId === r.id && "bg-muted/40")}>
+                    <tr key={r.id} onClick={() => openCase(r.id)} className="group cursor-pointer border-b border-border last:border-0 hover:bg-muted/40">
                       <td className="whitespace-nowrap px-4 py-2.5">{dayShort(r.date)}</td>
                       {tableFields.map((f) => {
                         const v = r[f.key];
@@ -244,7 +233,7 @@ function Inner({ config }: { config: CaseConfig }) {
                           {config.fields.filter((f) => f.type === "url" && r[f.key]).map((f) => (
                             <a key={f.key} href={String(r[f.key])} target="_blank" rel="noreferrer" aria-label={f.label} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><ExternalLink className="size-4" /></a>
                           ))}
-                          <button aria-label="Editar" onClick={() => { setOpenId(null); setEditing(r); }} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button>
+                          <button aria-label="Editar" onClick={() => setEditing(r)} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button>
                           <button aria-label="Apagar" onClick={() => { if (window.confirm(`Apagar este ${config.item}?`)) removeRecord(r.id); }} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
                         </span>
                       </td>
@@ -395,7 +384,7 @@ function groupFields(config: CaseConfig) {
 const stamp = (iso: string) =>
   new Date(iso).toLocaleString("pt-PT", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Lisbon" });
 
-function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onClose }: {
+function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onDelete }: {
   config: CaseConfig;
   record: CaseRecord;
   entries: CaseLogEntry[];
@@ -403,7 +392,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   onStatus: (next: string) => void;
   onNote: (text: string) => void;
   onEdit: () => void;
-  onClose: () => void;
+  onDelete: () => void;
 }) {
   const [note, setNote] = useState("");
   const st = statusOf(record.status);
@@ -435,7 +424,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
             {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
           </select>
           <button onClick={onEdit} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"><Pencil className="size-4" /> Editar</button>
-          <button aria-label="Fechar" onClick={onClose} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-4" /></button>
+          <button aria-label="Apagar" onClick={onDelete} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
         </div>
       </div>
       <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
@@ -480,5 +469,94 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
         </div>
       </div>
     </section>
+  );
+}
+
+const CASE_BASE: Record<CaseConfig["kind"], string> = { refunds: "/refunds", chargebacks: "/chargebacks", disputes: "/disputes" };
+/** Página de um caso: /disputes/caso#<id> (os casos só existem no browser, por isso o id vai no #). */
+export const caseHref = (config: CaseConfig) => `${CASE_BASE[config.kind]}/caso`;
+
+const subscribeHash = (cb: () => void) => {
+  window.addEventListener("hashchange", cb);
+  return () => window.removeEventListener("hashchange", cb);
+};
+
+export function CasePage({ kind }: { kind: CaseConfig["kind"] }) {
+  const mounted = useMounted();
+  const id = useSyncExternalStore(subscribeHash, () => decodeURIComponent(window.location.hash.slice(1)), () => "");
+  if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
+  return <CaseInner key={id} config={caseConfigs[kind]} id={id} />;
+}
+
+function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
+  const router = useRouter();
+  const [today] = useState(todayInLisbon);
+  const [records, setRecords] = useStore<CaseRecord[]>(config.storageKey, empty);
+  const [log, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
+  const [editing, setEditing] = useState(false);
+  const username = useUsername();
+  const record = records.find((r) => r.id === id);
+  const statusOf = (key: string) => config.statuses.find((s) => s.key === key) ?? config.statuses[0];
+  const addLog = (kind: CaseLogEntry["kind"], text: string) =>
+    setLog((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), { at: new Date().toISOString(), by: username, text, kind }] }));
+
+  const back = (
+    <Link href={CASE_BASE[config.kind]} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+      <ArrowLeft className="size-4" /> {config.title}
+    </Link>
+  );
+
+  if (!record) {
+    return (
+      <div className="space-y-4">
+        {back}
+        <div className="rounded-xl border border-border bg-card p-10 text-center text-muted-foreground">Este {config.item} não existe ou foi apagado.</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {back}
+      {editing ? (
+        <CaseForm
+          config={config}
+          initial={record}
+          today={today}
+          onCancel={() => setEditing(false)}
+          onSave={(rec) => {
+            rec.createdBy = record.createdBy ?? null;
+            setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
+            if (record.status !== rec.status) addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(rec.status).label}`);
+            else addLog("edited", "Dados atualizados");
+            setEditing(false);
+          }}
+        />
+      ) : (
+        <CaseDetail
+          config={config}
+          record={record}
+          entries={log[id] ?? []}
+          statusOf={statusOf}
+          onStatus={(next) => {
+            if (next === record.status) return;
+            setRecords((prev) => prev.map((p) => (p.id === id ? { ...p, status: next } : p)));
+            addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(next).label}`);
+          }}
+          onNote={(text) => addLog("note", text)}
+          onEdit={() => setEditing(true)}
+          onDelete={() => {
+            if (!window.confirm(`Apagar este ${config.item}? Não dá para desfazer.`)) return;
+            setRecords((prev) => prev.filter((p) => p.id !== id));
+            setLog((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+            router.push(CASE_BASE[config.kind]);
+          }}
+        />
+      )}
+    </div>
   );
 }
