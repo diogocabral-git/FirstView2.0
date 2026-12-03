@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronLeft, ImageOff, Layers, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, Globe, ImageOff, Layers, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import type { FeedProduct } from "@/lib/product-feed";
+import type { SyncResult } from "@/app/api/shopify/collections/route";
 import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
 
 // Coleções da loja selecionada e, dentro de cada uma, os produtos com preço, Custo do COG e BER.
@@ -13,6 +14,10 @@ type Collection = { id: string; name: string; productIds: string[] };
 
 const COLLECTIONS_KEY = "fv.v2.feed.collections";
 const COGS_KEY = "fv.v2.feed.cogs";
+const SITE_KEY = "fv.v2.feed.site";
+const REFRESH_DAYS = 4;
+type SiteSync = { url: string; syncedAt: string | null; data: SyncResult | null };
+const noSite = (): SiteSync => ({ url: "", syncedAt: null, data: null });
 const COSTS_KEY = "fv.v2.feed.costs";
 const VAT_KEY = "fv.v2.feed.vat";
 const ALL_PRODUCTS = "__all";
@@ -75,12 +80,57 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   const [editing, setEditing] = useState<Collection | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const items = groupProducts(products);
+  const [site, setSite] = useStore<SiteSync>(SITE_KEY, noSite);
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [linkInput, setLinkInput] = useState(site.url);
+  const [editingLink, setEditingLink] = useState(!site.url);
+
+  async function sync(url: string) {
+    setSyncing(true);
+    setSyncError(null);
+    try {
+      const res = await fetch(`/api/shopify/collections?store=${encodeURIComponent(url)}`);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Não foi possível ler a loja.");
+      setSite({ url, syncedAt: new Date().toISOString(), data: body as SyncResult });
+      setEditingLink(false);
+    } catch (e) {
+      setSyncError(e instanceof Error ? e.message : "Não foi possível ler a loja.");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  // Atualiza sozinho quando passaram 4 dias desde a última leitura.
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (autoTried.current || !site.url) return;
+    autoTried.current = true;
+    const age = site.syncedAt ? Date.now() - Date.parse(site.syncedAt) : Infinity;
+    if (age > REFRESH_DAYS * 864e5) void Promise.resolve().then(() => sync(site.url));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [site.url]);
+
+  // Produtos do site da loja + os importados por CSV (juntos pelo handle).
+  const csvItems = groupProducts(products);
+  const merged = new Map(csvItems.map((i) => [i.key, i]));
+  for (const p of site.data?.products ?? []) {
+    merged.set(p.handle, { key: p.handle, title: p.title, image: p.image, price: p.price, variants: p.variants });
+  }
+  const items = [...merged.values()].sort((a, b) => a.title.localeCompare(b.title, "pt"));
   const byKey = new Map(items.map((i) => [i.key, i]));
+  const siteCollections: (Collection & { fromSite: true })[] = (site.data?.collections ?? []).map((c) => ({
+    id: `site:${c.handle}`,
+    name: c.title,
+    productIds: c.products,
+    fromSite: true,
+  }));
+  const allCollections: (Collection & { fromSite?: boolean })[] = [...siteCollections, ...collections];
   const itemsOf = (c: Collection) => c.productIds.map((k) => byKey.get(k)).filter((i): i is Item => !!i);
   const missing = (list: Item[]) => list.filter((i) => cogs[i.key] === undefined).length;
 
-  const open = openId === ALL_PRODUCTS ? { id: ALL_PRODUCTS, name: "Todos os produtos", productIds: items.map((i) => i.key) } : collections.find((c) => c.id === openId);
+  const open = openId === ALL_PRODUCTS ? { id: ALL_PRODUCTS, name: "Todos os produtos", productIds: items.map((i) => i.key), fromSite: true } : allCollections.find((c) => c.id === openId);
 
   const form = editing && (
     <CollectionForm
@@ -97,7 +147,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
 
   if (open) {
     const list = itemsOf(open);
-    const real = open.id !== ALL_PRODUCTS;
+    const real = open.id !== ALL_PRODUCTS && !open.fromSite;
     return (
       <div className="space-y-4">
         <button onClick={() => { setOpenId(null); setConfirmDelete(false); setEditing(null); }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
@@ -230,33 +280,66 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   }
 
   const allMissing = missing(items);
+  const host = site.url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   return (
     <div className="space-y-4">
+      <div className="rounded-xl border border-border bg-card p-4">
+        {editingLink ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (linkInput.trim()) void sync(linkInput.trim());
+            }}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <Globe className="size-4 text-muted-foreground" />
+            <span className="text-sm text-muted-foreground">Link da loja</span>
+            <input autoFocus value={linkInput} onChange={(e) => setLinkInput(e.target.value)} placeholder="ex.: gracewindsor.uk" className="w-64 max-w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary" />
+            <button disabled={!linkInput.trim() || syncing} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">
+              {syncing && <Loader2 className="size-4 animate-spin" />} {syncing ? "A ler a loja…" : "Ir buscar coleções"}
+            </button>
+            {site.url && <button type="button" onClick={() => { setEditingLink(false); setLinkInput(site.url); }} className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>}
+          </form>
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+            <Globe className="size-4 text-muted-foreground" />
+            <a href={`https://${host}`} target="_blank" rel="noreferrer" className="font-medium hover:text-primary">{host}</a>
+            <span className="text-muted-foreground">
+              {syncing ? "A atualizar…" : site.syncedAt ? `Atualizado a ${new Date(site.syncedAt).toLocaleDateString("pt-PT")} · atualiza sozinho de ${REFRESH_DAYS} em ${REFRESH_DAYS} dias` : "Ainda não lido"}
+            </span>
+            <div className="ml-auto flex gap-2">
+              <button onClick={() => void sync(site.url)} disabled={syncing} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted disabled:opacity-50">
+                <RefreshCw className={cn("size-3.5", syncing && "animate-spin")} /> Atualizar agora
+              </button>
+              <button onClick={() => setEditingLink(true)} className="rounded-lg px-2.5 py-1.5 text-muted-foreground hover:bg-muted">Mudar link</button>
+            </div>
+          </div>
+        )}
+        {syncError && <p className="mt-2 text-sm text-red-400">{syncError}</p>}
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Coleções</h2>
-        <button onClick={() => setEditing("new")} disabled={!items.length} className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">
-          <Plus className="size-4" /> Nova coleção
-        </button>
+        {items.length > 0 && (
+          <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted">
+            <Plus className="size-4" /> Coleção própria
+          </button>
+        )}
       </div>
 
       {form}
 
       {!items.length ? (
         <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
-          Esta loja ainda não tem produtos. <button onClick={onImport} className="text-primary hover:underline">Importa o CSV da Shopify</button> para criar as coleções.
+          {syncing ? "A ler as coleções da loja…" : <>Põe o link da loja acima para ir buscar as coleções e os produtos. Também podes <button onClick={onImport} className="text-primary hover:underline">importar o CSV da Shopify</button>.</>}
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <CollectionCard name="Todos os produtos" count={items.length} missing={allMissing} muted onClick={() => setOpenId(ALL_PRODUCTS)} />
-          {collections.map((c) => {
+          {allCollections.map((c) => {
             const list = itemsOf(c);
             return <CollectionCard key={c.id} name={c.name} count={list.length} missing={missing(list)} onClick={() => setOpenId(c.id)} />;
           })}
-          {collections.length === 0 && (
-            <button onClick={() => setEditing("new")} className="flex min-h-28 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-primary/50 hover:text-foreground">
-              <Plus className="size-4" /> Criar a primeira coleção
-            </button>
-          )}
         </div>
       )}
     </div>
