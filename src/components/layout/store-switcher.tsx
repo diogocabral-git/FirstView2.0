@@ -21,6 +21,8 @@ const subscribeHash = (cb: () => void) => {
     window.clearInterval(timer);
   };
 };
+/** Páginas que abrem com os cartões das lojas (a lista da loja fica em #loja). */
+const OVERVIEW_PAGES = ["/disputes", "/refunds", "/product-feed", "/profit-sheet", "/daily-reports", "/week-reports", "/monthly-reports"];
 const isSharedPage = (path: string) => SHARED_PAGES.some((p) => path === p || path.startsWith(`${p}/`));
 
 /** Seletor de loja: escolher a loja ativa, adicionar e mudar o nome. */
@@ -30,7 +32,7 @@ export function StoreSwitcher() {
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
   if (isSharedPage(pathname)) return null;
   // Ecrã inicial das disputas: já mostra todas as lojas, por isso não há seletor.
-  if (["/disputes", "/refunds", "/product-feed"].includes(pathname) && hash !== "loja") return null;
+  if (OVERVIEW_PAGES.includes(pathname) && hash !== "loja") return null;
   if (!mounted) return <div className="h-8 w-44 rounded-lg border border-border bg-card" />;
   return <Switcher allowAll={!NO_COMBINED.some((p) => pathname === p || pathname.startsWith(`${p}/`))} />;
 }

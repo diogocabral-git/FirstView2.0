@@ -1,13 +1,16 @@
 "use client";
 
-import { Fragment, useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Share2, StickyNote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   computeDay, daysInMonth, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays, weekday,
   type Averages, type DayInput, type DayResult, type FeeSettings, type Totals,
 } from "@/lib/profit-sheet";
-import { ACTIVE_STORE_KEY, ALL_STORES, readStore, useMounted, useStore, writeStore } from "@/lib/store";
+import { ACTIVE_STORE_KEY, ALL_STORES, readStore, useActiveStoreName, useMounted, useStore, writeStore } from "@/lib/store";
+import { goHash, subscribeHash } from "@/components/cases/case-tracker";
+import { ProfitStores } from "./profit-stores";
 import { todayInLisbon } from "@/lib/dates";
 import { FeesDialog } from "./fees-dialog";
 import { MonthPicker } from "@/components/ui/month-picker";
@@ -121,7 +124,10 @@ function consumeImport(): { y: number; m: number } | null {
 /** Só desenha no browser: a folha depende da data de hoje e dos valores guardados localmente. */
 export function ProfitSheet({ shared }: { shared?: SharePayload }) {
   const mounted = useMounted();
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
   if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
+  // Primeiro escolhe-se a loja (o link partilhado abre logo a folha).
+  if (!shared && hash !== "loja") return <ProfitStores />;
   return <ProfitSheetInner shared={shared} />;
 }
 
@@ -129,6 +135,7 @@ type Filter = "all" | "incomplete" | "profit" | "loss";
 
 function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   const [activeStore] = useStore<string>(ACTIVE_STORE_KEY, () => "main");
+  const storeName = useActiveStoreName();
   const allStores = !shared && activeStore === ALL_STORES;
   const readOnly = !!shared || allStores;
   const [today] = useState(todayInLisbon);
@@ -245,7 +252,14 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
     <div className="space-y-6">
       {/* Cabeçalho */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Profit Sheet{readOnly && <span className="ml-2 text-base font-normal text-muted-foreground">· {allStores ? "todas as lojas, só leitura" : "só leitura"}</span>}</h1>
+        <div>
+          {!shared && (
+            <Link href="/profit-sheet" onClick={(e) => { e.preventDefault(); goHash(""); }} className="mb-1 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+              <ArrowLeft className="size-4" /> Lojas
+            </Link>
+          )}
+        <h1 className="text-2xl font-semibold">Profit Sheet{!shared && <span className="text-muted-foreground"> · {storeName}</span>}{readOnly && <span className="ml-2 text-base font-normal text-muted-foreground">· só leitura</span>}</h1>
+        </div>
         <div className={cn("flex items-center rounded-lg border border-border bg-card", !!shared && "pointer-events-none [&>button]:invisible")}>
           <button aria-label="Mês anterior" onClick={() => goMonth(-1)} className="p-2 text-muted-foreground hover:text-foreground">
             <ChevronLeft className="size-4" />

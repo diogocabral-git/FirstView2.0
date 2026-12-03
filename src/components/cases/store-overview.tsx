@@ -107,7 +107,7 @@ export function StoreCards({ title, subtitle, cta, cards, action }: { title: str
                 <div className="flex size-10 items-center justify-center rounded-md bg-muted text-sm font-semibold text-muted-foreground">{initials(c.store.name)}</div>
                 <div>
                   <div className="font-semibold">{c.store.name}</div>
-                  <div className="text-sm text-muted-foreground">{c.domain || "sem site definido"}</div>
+                  <div className="text-sm text-muted-foreground">{c.domain || storeDomain(c.store.id) || "sem site definido"}</div>
                 </div>
               </div>
               {c.badge && (
