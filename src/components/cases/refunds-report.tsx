@@ -4,7 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, BarChart3, ChevronLeft, ChevronRight, ListChecks } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useActiveStoreName, useMounted, useStore } from "@/lib/store";
 import { dayShort, shiftMonth, todayInLisbon } from "@/lib/dates";
@@ -75,6 +75,7 @@ function Report() {
   const [log] = useStore<CaseLog>(logKey(config), noLog);
   const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
   const [range, setRange] = useState<DayRange>(null);
+  const [view, setView] = useState<"summary" | "cases">("summary");
   const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
   const inPeriod = (date: string) => (range ? date >= range.from && date <= range.to : date.startsWith(prefix));
 
@@ -129,6 +130,13 @@ function Report() {
           <h1 className="text-2xl font-semibold">Reembolsos<span className="text-muted-foreground"> · {storeName}</span></h1>
           <p className="text-muted-foreground">Resumo das disputas concluídas: quanto foi reembolsado, porquê e por onde.</p>
         </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setView(view === "cases" ? "summary" : "cases")}
+            className={cn("flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium", view === "cases" ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:border-primary/60")}
+          >
+            {view === "cases" ? <><BarChart3 className="size-4" /> Ver resumo</> : <><ListChecks className="size-4" /> Casos concluídos ({visible.length})</>}
+          </button>
         <div className="flex items-center rounded-lg border border-border bg-card">
           <button aria-label="Mês anterior" onClick={() => { setYm(shiftMonth(ym.y, ym.m, -1)); setRange(null); }} className="p-2 text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /></button>
           <div className="border-x border-border">
@@ -136,8 +144,10 @@ function Report() {
           </div>
           <button aria-label="Mês seguinte" onClick={() => { setYm(shiftMonth(ym.y, ym.m, 1)); setRange(null); }} className="p-2 text-muted-foreground hover:text-foreground"><ChevronRight className="size-4" /></button>
         </div>
+        </div>
       </div>
 
+      {view === "summary" && (<>
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Total reembolsado" value={money(totalRefunded)} sub={totalOrders ? `${fmtPercent(Math.round((totalRefunded / totalOrders) * 1000) / 10)} do valor das encomendas` : "sem disputas concluídas"} />
         <Stat label="Disputas concluídas" value={String(visible.length)} sub={`${won} ganha${won === 1 ? "" : "s"} · ${lost} perdida${lost === 1 ? "" : "s"}`} />
@@ -189,7 +199,9 @@ function Report() {
           {byPlatform.length ? <HBars data={byPlatform} money={money} /> : <Empty />}
         </Card>
       </section>
+      </>)}
 
+      {view === "cases" && (
       <section className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="border-b border-border px-5 py-3 font-medium">Disputas concluídas</div>
         <div className="overflow-x-auto">
@@ -237,6 +249,7 @@ function Report() {
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }
