@@ -27,9 +27,9 @@ export const navigation: NavGroup[] = [
   {
     label: "Customer Support",
     items: [
-      { label: "Reembolsos", href: "/refunds", icon: Undo2, description: "Reembolsos sincronizados da Shopify." },
+      { label: "Reembolsos", href: "/refunds", icon: Undo2, description: "Pedidos de reembolso dos clientes e como foram resolvidos." },
       { label: "Chargebacks", href: "/chargebacks", icon: CreditCard, description: "Chargebacks recebidos, valores e prazos de resposta." },
-      { label: "Disputas", href: "/disputes", icon: ShieldAlert, description: "Disputas de pagamento abertas e respetivo estado." },
+      { label: "Disputas e reclamações", href: "/disputes", icon: ShieldAlert, description: "Reclamações dos clientes e disputas de pagamento." },
     ],
   },
   {

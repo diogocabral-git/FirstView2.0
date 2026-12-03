@@ -5,11 +5,13 @@ export type Tone = "neutral" | "warning" | "good" | "bad";
 export type CaseField = {
   key: string;
   label: string;
-  type: "text" | "money" | "date" | "select" | "url" | "textarea";
+  type: "text" | "email" | "money" | "date" | "select" | "url" | "textarea";
   options?: string[];
   required?: boolean;
   inTable?: boolean;
   placeholder?: string;
+  /** Bloco do formulário onde o campo aparece. */
+  group?: string;
 };
 
 export type CaseStatus = { key: string; label: string; tone: Tone; open: boolean; won?: boolean; lost?: boolean };
@@ -25,6 +27,10 @@ export type CaseConfig = {
   statuses: CaseStatus[];
   deadlineField?: string;
   feeField?: string;
+  /** Campo com o valor efetivamente devolvido ao cliente. */
+  refundedField?: string;
+  /** Nome do valor principal do caso (por omissão "Valor"). */
+  amountLabel?: string;
   /** Taxa sobre a receita bruta da Profit Sheet (ex.: taxa de reembolso). */
   rateLabel?: string;
   /** Mostrar taxa de vitória (disputas e chargebacks). */
@@ -39,30 +45,50 @@ export type CaseRecord = {
   [key: string]: string | number | null;
 };
 
+/** Entrada do histórico de um caso (notas e mudanças de estado). */
+export type CaseLogEntry = { at: string; by: string | null; text: string; kind: "note" | "status" | "created" | "edited" };
+export type CaseLog = Record<string, CaseLogEntry[]>;
+export const logKey = (config: CaseConfig) => `${config.storageKey}.log`;
+
 const platforms = ["Shopify Payments", "PayPal", "Stripe", "Klarna", "Outro"];
+const CUSTOMER = "Cliente e encomenda";
+const REQUEST = "Pedido";
+const CASE = "Caso";
+const RESOLUTION = "Resolução";
 
 export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
   refunds: {
     kind: "refunds",
     storageKey: "fv.v2.refunds",
     title: "Reembolsos",
-    subtitle: "Pedidos de reembolso, o motivo e em que ponto estão.",
+    subtitle: "Pedidos de reembolso dos clientes: o que pediram, porquê e como ficou resolvido.",
     item: "reembolso",
-    newLabel: "Novo reembolso",
+    newLabel: "Novo pedido de reembolso",
+    amountLabel: "Valor pedido",
+    refundedField: "refunded",
     rateLabel: "Taxa de reembolso",
     fields: [
-      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234" },
-      { key: "customer", label: "Cliente", type: "text", inTable: true, placeholder: "Nome ou email" },
-      { key: "product", label: "Produto", type: "text", inTable: true },
+      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
+      { key: "customer", label: "Cliente", type: "text", required: true, inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
+      { key: "email", label: "Email do cliente", type: "email", placeholder: "cliente@email.com", group: CUSTOMER },
+      { key: "product", label: "Produto", type: "text", inTable: true, group: CUSTOMER },
+      { key: "channel", label: "Canal do pedido", type: "select", options: ["Email", "Chat / WhatsApp", "Redes sociais", "Telefone", "Outro"], group: REQUEST },
       {
-        key: "reason", label: "Motivo", type: "select", required: true, inTable: true,
-        options: ["Não recebido", "Atraso na entrega", "Tamanho errado", "Defeito / danificado", "Não corresponde à descrição", "Mudou de ideias", "Outro"],
+        key: "reason", label: "Motivo", type: "select", required: true, inTable: true, group: REQUEST,
+        options: ["Não recebido", "Atraso na entrega", "Tamanho errado", "Defeito / danificado", "Não corresponde à descrição", "Produto errado", "Mudou de ideias", "Outro"],
       },
-      { key: "type", label: "Tipo", type: "select", inTable: true, options: ["Total", "Parcial", "Troca"] },
-      { key: "notes", label: "Notas", type: "textarea" },
+      { key: "type", label: "Tipo", type: "select", inTable: true, options: ["Total", "Parcial", "Troca", "Reenvio"], group: REQUEST },
+      { key: "returnRequired", label: "Devolução do produto", type: "select", options: ["Sim", "Não"], group: REQUEST },
+      { key: "returnTracking", label: "Tracking da devolução", type: "text", placeholder: "Nº ou link", group: REQUEST },
+      { key: "refunded", label: "Valor reembolsado", type: "money", inTable: true, placeholder: "0,00", group: RESOLUTION },
+      { key: "method", label: "Método", type: "select", options: ["Shopify", "PayPal", "Cupão / crédito de loja", "Transferência", "Outro"], group: RESOLUTION },
+      { key: "resolvedAt", label: "Data da resolução", type: "date", group: RESOLUTION },
+      { key: "notes", label: "Notas", type: "textarea", group: RESOLUTION },
     ],
     statuses: [
       { key: "requested", label: "Pedido", tone: "warning", open: true },
+      { key: "review", label: "Em análise", tone: "neutral", open: true },
+      { key: "awaiting_return", label: "À espera da devolução", tone: "neutral", open: true },
       { key: "approved", label: "Aprovado", tone: "neutral", open: true },
       { key: "refunded", label: "Reembolsado", tone: "good", open: false },
       { key: "rejected", label: "Recusado", tone: "bad", open: false },
@@ -102,28 +128,39 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
   disputes: {
     kind: "disputes",
     storageKey: "fv.v2.disputes",
-    title: "Disputas",
-    subtitle: "Disputas e pedidos de informação abertos nas plataformas de pagamento.",
-    item: "disputa",
-    newLabel: "Nova disputa",
+    title: "Disputas e reclamações",
+    subtitle: "Reclamações dos clientes e disputas abertas nas plataformas de pagamento.",
+    item: "caso",
+    newLabel: "Nova disputa / reclamação",
+    amountLabel: "Valor em causa",
+    refundedField: "refunded",
     deadlineField: "dueDate",
     winRate: true,
     fields: [
-      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234" },
-      { key: "platform", label: "Plataforma", type: "select", required: true, inTable: true, options: platforms },
+      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
+      { key: "customer", label: "Cliente", type: "text", required: true, inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
+      { key: "email", label: "Email do cliente", type: "email", placeholder: "cliente@email.com", group: CUSTOMER },
       {
-        key: "reason", label: "Tipo", type: "select", required: true, inTable: true,
-        options: ["Pedido de informação", "Item não recebido", "Não corresponde à descrição", "Não autorizado", "Outro"],
+        key: "platform", label: "Canal / plataforma", type: "select", required: true, inTable: true, group: CASE,
+        options: ["Email", "Chat / WhatsApp", "Redes sociais", ...platforms],
       },
-      { key: "dueDate", label: "Prazo de resposta", type: "date", inTable: true },
-      { key: "link", label: "Link da disputa", type: "url" },
-      { key: "notes", label: "Notas", type: "textarea" },
+      {
+        key: "reason", label: "Tipo", type: "select", required: true, inTable: true, group: CASE,
+        options: ["Item não recebido", "Atraso na entrega", "Não corresponde à descrição", "Defeito / danificado", "Tamanho errado", "Não autorizado", "Pedido de informação", "Outro"],
+      },
+      { key: "dueDate", label: "Prazo de resposta", type: "date", inTable: true, group: CASE },
+      { key: "tracking", label: "Tracking da encomenda", type: "text", placeholder: "Nº ou link", group: CASE },
+      { key: "link", label: "Link do caso", type: "url", placeholder: "PayPal, Shopify, email…", group: CASE },
+      { key: "resolution", label: "Resolução", type: "select", options: ["Reembolso total", "Reembolso parcial", "Reenvio", "Troca", "Cupão", "Sem compensação"], group: RESOLUTION },
+      { key: "refunded", label: "Valor reembolsado", type: "money", placeholder: "0,00", group: RESOLUTION },
+      { key: "notes", label: "Notas", type: "textarea", group: RESOLUTION },
     ],
     statuses: [
       { key: "open", label: "Aberta", tone: "warning", open: true },
       { key: "waiting", label: "À espera do cliente", tone: "neutral", open: true },
       { key: "escalated", label: "Escalada", tone: "bad", open: true },
       { key: "won", label: "Resolvida a favor", tone: "good", open: false, won: true },
+      { key: "settled", label: "Resolvida com compensação", tone: "neutral", open: false, lost: true },
       { key: "lost", label: "Perdida", tone: "bad", open: false, lost: true },
     ],
   },

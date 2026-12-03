@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, ExternalLink, MessageSquarePlus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMounted, useStore, useStoreTick } from "@/lib/store";
 import { addDays, dayShort, MONTHS_LONG, shiftMonth, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { daysInMonth, isoDate, sumDays } from "@/lib/profit-sheet";
-import { caseConfigs, type CaseConfig, type CaseRecord, type Tone } from "@/lib/cases";
+import { caseConfigs, logKey, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
+import { useUsername } from "@/lib/supabase/use-username";
 import { fmtMoney, fmtPct, parseNumber } from "@/components/profit-sheet/format";
 
 const toneClass: Record<Tone, string> = {
@@ -17,6 +18,7 @@ const toneClass: Record<Tone, string> = {
   bad: "bg-red-500/15 text-red-400",
 };
 const empty = (): CaseRecord[] => [];
+const emptyLog = (): CaseLog => ({});
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function CaseTracker({ kind }: { kind: CaseConfig["kind"] }) {
@@ -33,6 +35,27 @@ function Inner({ config }: { config: CaseConfig }) {
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>("all");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CaseRecord | "new" | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [log, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
+  const username = useUsername();
+  const amountLabel = config.amountLabel ?? "Valor";
+
+  const addLog = (id: string, kind: CaseLogEntry["kind"], text: string) =>
+    setLog((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), { at: new Date().toISOString(), by: username, text, kind }] }));
+  const changeStatus = (r: CaseRecord, next: string) => {
+    if (next === r.status) return;
+    setRecords((prev) => prev.map((p) => (p.id === r.id ? { ...p, status: next } : p)));
+    addLog(r.id, "status", `Estado: ${statusOf(r.status).label} → ${statusOf(next).label}`);
+  };
+  const removeRecord = (id: string) => {
+    setRecords((prev) => prev.filter((p) => p.id !== id));
+    setLog((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    if (openId === id) setOpenId(null);
+  };
 
   const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
   const monthRecords = records.filter((r) => r.date.startsWith(prefix));
@@ -40,6 +63,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const openRecords = records.filter((r) => statusOf(r.status).open);
   const monthAmount = monthRecords.reduce((a, r) => a + r.amount, 0);
   const openAmount = openRecords.reduce((a, r) => a + r.amount, 0);
+  const refunded = config.refundedField ? monthRecords.reduce((a, r) => a + (Number(r[config.refundedField!]) || 0), 0) : 0;
   const fees = config.feeField ? monthRecords.reduce((a, r) => a + (Number(r[config.feeField!]) || 0), 0) : 0;
   const decided = records.filter((r) => statusOf(r.status).won || statusOf(r.status).lost);
   const wins = decided.filter((r) => statusOf(r.status).won).length;
@@ -90,7 +114,7 @@ function Inner({ config }: { config: CaseConfig }) {
       </div>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label={`Valor este mês`} value={fmtMoney(monthAmount)} sub={`${monthRecords.length} ${config.item}${monthRecords.length === 1 ? "" : "s"}${fees ? ` · ${fmtMoney(fees)} em taxas` : ""}`} />
+        <Stat label={`${amountLabel} este mês`} value={fmtMoney(monthAmount)} sub={`${monthRecords.length} ${config.item}${monthRecords.length === 1 ? "" : "s"}${fees ? ` · ${fmtMoney(fees)} em taxas` : ""}${refunded ? ` · ${fmtMoney(refunded)} reembolsado` : ""}`} />
         {config.rateLabel ? (
           <Stat label={config.rateLabel} value={gross ? fmtPct((monthAmount / gross) * 100) : "—"} sub={gross ? `sobre ${fmtMoney(gross)} de receita bruta` : "precisa da receita da Profit Sheet"} />
         ) : (
@@ -127,9 +151,29 @@ function Inner({ config }: { config: CaseConfig }) {
           today={today}
           onCancel={() => setEditing(null)}
           onSave={(rec) => {
+            const existing = records.find((p) => p.id === rec.id);
+            if (!existing) rec.createdBy = username;
+            else rec.createdBy = existing.createdBy ?? null;
             setRecords((prev) => (prev.some((p) => p.id === rec.id) ? prev.map((p) => (p.id === rec.id ? rec : p)) : [...prev, rec]));
+            if (!existing) addLog(rec.id, "created", "Caso registado");
+            else if (existing.status !== rec.status) addLog(rec.id, "status", `Estado: ${statusOf(existing.status).label} → ${statusOf(rec.status).label}`);
+            else addLog(rec.id, "edited", "Dados atualizados");
             setEditing(null);
+            setOpenId(rec.id);
           }}
+        />
+      )}
+
+      {!editing && openId && records.some((r) => r.id === openId) && (
+        <CaseDetail
+          config={config}
+          record={records.find((r) => r.id === openId)!}
+          entries={log[openId] ?? []}
+          statusOf={statusOf}
+          onStatus={(next) => changeStatus(records.find((r) => r.id === openId)!, next)}
+          onNote={(text) => addLog(openId, "note", text)}
+          onEdit={() => setEditing(records.find((r) => r.id === openId)!)}
+          onClose={() => setOpenId(null)}
         />
       )}
 
@@ -154,7 +198,7 @@ function Inner({ config }: { config: CaseConfig }) {
                 <tr className="border-b border-border">
                   <th className="px-4 py-2.5 text-left font-medium">Data</th>
                   {tableFields.map((f) => <th key={f.key} className={cn("px-4 py-2.5 font-medium", f.type === "money" ? "text-right" : "text-left")}>{f.label}</th>)}
-                  <th className="px-4 py-2.5 text-right font-medium">Valor</th>
+                  <th className="px-4 py-2.5 text-right font-medium">{amountLabel}</th>
                   <th className="px-4 py-2.5 text-left font-medium">Estado</th>
                   <th />
                 </tr>
@@ -171,7 +215,7 @@ function Inner({ config }: { config: CaseConfig }) {
                 {visible.map((r) => {
                   const st = statusOf(r.status);
                   return (
-                    <tr key={r.id} className="group border-b border-border last:border-0 hover:bg-muted/40">
+                    <tr key={r.id} onClick={() => { setEditing(null); setOpenId(r.id); }} className={cn("group cursor-pointer border-b border-border last:border-0 hover:bg-muted/40", openId === r.id && "bg-muted/40")}>
                       <td className="whitespace-nowrap px-4 py-2.5">{dayShort(r.date)}</td>
                       {tableFields.map((f) => {
                         const v = r[f.key];
@@ -186,19 +230,20 @@ function Inner({ config }: { config: CaseConfig }) {
                       <td className="px-4 py-2.5">
                         <select
                           value={r.status}
-                          onChange={(e) => setRecords((prev) => prev.map((p) => (p.id === r.id ? { ...p, status: e.target.value } : p)))}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => changeStatus(r, e.target.value)}
                           className={cn("rounded-md border-0 px-2 py-1 text-xs font-medium outline-none", toneClass[st.tone])}
                         >
                           {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
                         </select>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                        <span className="invisible inline-flex gap-1 group-hover:visible">
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                        <span className="inline-flex gap-1 sm:invisible sm:group-hover:visible">
                           {config.fields.filter((f) => f.type === "url" && r[f.key]).map((f) => (
                             <a key={f.key} href={String(r[f.key])} target="_blank" rel="noreferrer" aria-label={f.label} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><ExternalLink className="size-4" /></a>
                           ))}
-                          <button aria-label="Editar" onClick={() => setEditing(r)} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button>
-                          <button aria-label="Apagar" onClick={() => setRecords((prev) => prev.filter((p) => p.id !== r.id))} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
+                          <button aria-label="Editar" onClick={() => { setOpenId(null); setEditing(r); }} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button>
+                          <button aria-label="Apagar" onClick={() => { if (window.confirm(`Apagar este ${config.item}?`)) removeRecord(r.id); }} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
                         </span>
                       </td>
                     </tr>
@@ -261,6 +306,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
     return base;
   });
   const set = (k: string, v: string) => setValues((p) => ({ ...p, [k]: v }));
+  const groups = groupFields(config);
   const amount = parseNumber(values.amount);
   const missing = config.fields.filter((f) => f.required && !values[f.key]?.trim());
   const valid = amount !== null && amount > 0 && values.date && missing.length === 0;
@@ -280,13 +326,18 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
       <h3 className="font-semibold">{initial ? `Editar ${config.item}` : config.newLabel}</h3>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Data" required><input type="date" value={values.date} onChange={(e) => set("date", e.target.value)} className={inputCls} /></Field>
-        <Field label="Valor (€)" required><input inputMode="decimal" value={values.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className={inputCls} /></Field>
+        <Field label={`${config.amountLabel ?? "Valor"} (€)`} required><input inputMode="decimal" value={values.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className={inputCls} /></Field>
         <Field label="Estado">
           <select value={values.status} onChange={(e) => set("status", e.target.value)} className={inputCls}>
             {config.statuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
         </Field>
-        {config.fields.map((f) => (
+      </div>
+      {groups.map((g) => (
+        <fieldset key={g.name} className="space-y-3 border-t border-border pt-4">
+          {g.name && <legend className="pr-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.name}</legend>}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {g.fields.map((f) => (
           <Field key={f.key} label={f.label} required={f.required} wide={f.type === "textarea"}>
             {f.type === "select" ? (
               <select value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} className={inputCls}>
@@ -297,7 +348,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
               <textarea rows={2} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} placeholder={f.placeholder} className={inputCls} />
             ) : (
               <input
-                type={f.type === "date" ? "date" : f.type === "url" ? "url" : "text"}
+                type={f.type === "date" ? "date" : f.type === "url" ? "url" : f.type === "email" ? "email" : "text"}
                 inputMode={f.type === "money" ? "decimal" : undefined}
                 value={values[f.key]}
                 onChange={(e) => set(f.key, e.target.value)}
@@ -307,11 +358,13 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
             )}
           </Field>
         ))}
-      </div>
+          </div>
+        </fieldset>
+      ))}
       <div className="flex items-center gap-2">
         <button disabled={!valid} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
         <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
-        {!valid && <span className="text-xs text-muted-foreground">Preenche data, valor{missing.length ? ` e ${missing.map((m) => m.label.toLowerCase()).join(", ")}` : ""}.</span>}
+        {!valid && <span className="text-xs text-muted-foreground">Preenche data, {(config.amountLabel ?? "valor").toLowerCase()}{missing.length ? ` e ${missing.map((m) => m.label.toLowerCase()).join(", ")}` : ""}.</span>}
       </div>
     </form>
   );
@@ -323,5 +376,107 @@ function Field({ label, required, wide, children }: { label: string; required?: 
       <span className="text-muted-foreground">{label}{required && " *"}</span>
       {children}
     </label>
+  );
+}
+
+function groupFields(config: CaseConfig) {
+  const groups: { name: string; fields: CaseConfig["fields"] }[] = [];
+  for (const f of config.fields) {
+    const name = f.group ?? "";
+    const g = groups.find((x) => x.name === name);
+    if (g) g.fields.push(f);
+    else groups.push({ name, fields: [f] });
+  }
+  return groups;
+}
+
+const stamp = (iso: string) =>
+  new Date(iso).toLocaleString("pt-PT", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Lisbon" });
+
+function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onClose }: {
+  config: CaseConfig;
+  record: CaseRecord;
+  entries: CaseLogEntry[];
+  statusOf: (key: string) => CaseConfig["statuses"][number];
+  onStatus: (next: string) => void;
+  onNote: (text: string) => void;
+  onEdit: () => void;
+  onClose: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const st = statusOf(record.status);
+  const groups = groupFields(config);
+  const show = (f: CaseConfig["fields"][number]) => {
+    const v = record[f.key];
+    if (v === null || v === undefined || v === "") return <span className="text-muted-foreground/50">—</span>;
+    if (f.type === "money") return fmtMoney(Number(v));
+    if (f.type === "date") return dayShort(String(v));
+    if (f.type === "url") return <a href={String(v)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Abrir <ExternalLink className="size-3" /></a>;
+    if (f.type === "email") return <a href={`mailto:${v}`} className="text-primary hover:underline">{String(v)}</a>;
+    return <span className="whitespace-pre-wrap break-words">{String(v)}</span>;
+  };
+  const sorted = [...entries].sort((a, b) => b.at.localeCompare(a.at));
+
+  return (
+    <section className="rounded-xl border border-border bg-card">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border p-5">
+        <div>
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">{config.item} · {dayShort(record.date)}</p>
+          <h3 className="mt-0.5 text-lg font-semibold">{String(record.order ?? "")} {record.customer ? <span className="font-normal text-muted-foreground">· {String(record.customer)}</span> : null}</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {config.amountLabel ?? "Valor"}: <span className="font-medium text-foreground">{fmtMoney(record.amount)}</span>
+            {record.createdBy ? <> · registado por <span className="text-foreground">{String(record.createdBy)}</span></> : null}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
+            {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
+          </select>
+          <button onClick={onEdit} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"><Pencil className="size-4" /> Editar</button>
+          <button aria-label="Fechar" onClick={onClose} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-4" /></button>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
+        <div className="min-w-0 space-y-5">
+          {groups.map((g) => (
+            <div key={g.name}>
+              {g.name && <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.name}</p>}
+              <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+                {g.fields.map((f) => (
+                  <div key={f.key} className={cn("min-w-0", f.type === "textarea" && "sm:col-span-2")}>
+                    <dt className="text-muted-foreground">{f.label}</dt>
+                    <dd className="mt-0.5">{show(f)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+        <div className="min-w-0 lg:border-l lg:border-border lg:pl-6">
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Histórico</p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!note.trim()) return;
+              onNote(note.trim());
+              setNote("");
+            }}
+            className="flex gap-2"
+          >
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Adicionar nota (ex.: cliente respondeu)" className={inputCls} />
+            <button disabled={!note.trim()} aria-label="Adicionar nota" className="shrink-0 rounded-lg bg-primary px-3 text-primary-foreground disabled:opacity-50"><MessageSquarePlus className="size-4" /></button>
+          </form>
+          <ol className="mt-4 space-y-3 text-sm">
+            {sorted.length === 0 && <li className="text-muted-foreground">Sem entradas ainda.</li>}
+            {sorted.map((e, i) => (
+              <li key={i} className="border-l-2 border-border pl-3">
+                <p className={cn(e.kind === "note" ? "text-foreground" : "text-muted-foreground")}>{e.text}</p>
+                <p className="text-xs text-muted-foreground/70">{stamp(e.at)}{e.by ? ` · ${e.by}` : ""}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+    </section>
   );
 }
