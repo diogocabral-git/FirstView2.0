@@ -24,7 +24,10 @@ const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
 
-const domainOf = (url: string) => url.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+/** Site da loja: o link do Product Feed ou, sem ele, o das definições do feed. */
+const storeDomain = (id: string, fallback?: string) =>
+  domainOf(readStoreFor<{ url?: string }>("fv.v2.feed.site", id, () => ({})).url || fallback || "");
+export const domainOf = (url: string) => url.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 
 type Summary = {
   store: Store;
@@ -49,7 +52,7 @@ function summarize(config: CaseConfig, store: Store): Summary {
   const feed = readStoreFor<FeedSettings>(FEED_SETTINGS_KEY, store.id, feedDefaults);
   return {
     store,
-    domain: domainOf(feed.storeUrl ?? ""),
+    domain: storeDomain(store.id, feed.storeUrl),
     total: records.length,
     open: open.length,
     pending: records.filter((r) => approvalOf(config, r) === "pending").length,
@@ -61,7 +64,7 @@ function summarize(config: CaseConfig, store: Store): Summary {
   };
 }
 
-type CardData = {
+export type CardData = {
   store: Store;
   domain: string;
   badge?: string;
@@ -71,14 +74,14 @@ type CardData = {
   cells: { label: string; value: string; tone?: keyof typeof TONE }[];
 };
 
-function useStores() {
+export function useStores() {
   const tick = useStoreTick();
   const [stores] = useStore<Store[]>(STORES_KEY, defaultStores);
   return { tick, stores: stores.length ? stores : defaultStores() };
 }
 
 /** Grelha de cartões, um por loja. Ao escolher, a loja fica ativa e abre a lista (#loja). */
-function StoreCards({ title, subtitle, cta, cards, action }: { title: string; subtitle: string; cta: string; cards: CardData[]; action?: React.ReactNode }) {
+export function StoreCards({ title, subtitle, cta, cards, action }: { title: string; subtitle: string; cta: string; cards: CardData[]; action?: React.ReactNode }) {
   const open = (id: string) => {
     setActiveStore(id);
     goHash("loja");
@@ -186,7 +189,7 @@ export function RefundsStores() {
       const feed = readStoreFor<FeedSettings>(FEED_SETTINGS_KEY, store.id, feedDefaults);
       return {
         store,
-        domain: domainOf(feed.storeUrl ?? ""),
+        domain: storeDomain(store.id, feed.storeUrl),
         bigLabel: "Total reembolsado",
         big: fmtCur(sum(rows, (x) => x.refunded), cur),
         sub: `${fmtCur(sum(thisMonth, (x) => x.refunded), cur)} este mês`,

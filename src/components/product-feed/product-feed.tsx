@@ -1,9 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Download, ImageOff, Pencil, Plus, Search, Settings2, Trash2, Upload } from "lucide-react";
+import { useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { AlertCircle, ArrowLeft, CheckCircle2, Download, ImageOff, Pencil, Plus, Search, Settings2, Trash2, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ACTIVE_STORE_KEY, ALL_STORES, useMounted, useStore } from "@/lib/store";
+import { ACTIVE_STORE_KEY, ALL_STORES, useActiveStoreName, useMounted, useStore } from "@/lib/store";
+import { goHash, subscribeHash } from "@/components/cases/case-tracker";
+import { FeedStores } from "./feed-stores";
 import { Collections } from "./collections";
 import {
   blankProduct, defaultFeedSettings, FEED_KEY, FEED_SETTINGS_KEY, fromShopifyCsv, toCsv, validate,
@@ -19,18 +22,10 @@ const activeFallback = () => "main";
 export function ProductFeed() {
   const mounted = useMounted();
   const [active] = useStore<string>(ACTIVE_STORE_KEY, activeFallback);
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
   if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
-  // As coleções são de cada loja: aqui não há vista combinada.
-  if (active === ALL_STORES) {
-    return (
-      <div className="space-y-6">
-        <h1 className="text-2xl font-semibold">Product Feed</h1>
-        <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
-          O Product Feed é de cada loja. Escolhe uma loja no seletor do topo para ver as coleções e os produtos dela.
-        </div>
-      </div>
-    );
-  }
+  // Primeiro escolhe-se a loja (as coleções são de cada loja: não há vista combinada).
+  if (hash !== "loja" || active === ALL_STORES) return <FeedStores />;
   return <Inner key={active} />;
 }
 
@@ -44,6 +39,7 @@ function download(name: string, text: string) {
 }
 
 function Inner() {
+  const storeName = useActiveStoreName();
   const [products, setProducts] = useStore<FeedProduct[]>(FEED_KEY, emptyList);
   const [settings, setSettings] = useStore<FeedSettings>(FEED_SETTINGS_KEY, settingsFallback);
   const [editing, setEditing] = useState<FeedProduct | "new" | null>(null);
@@ -84,7 +80,10 @@ function Inner() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Product Feed</h1>
+          <Link href="/product-feed" onClick={(e) => { e.preventDefault(); goHash(""); }} className="mb-1 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="size-4" /> Lojas
+          </Link>
+          <h1 className="text-2xl font-semibold">Product Feed<span className="text-muted-foreground"> · {storeName}</span></h1>
           <p className="text-muted-foreground">Os produtos que vão para o Google Merchant Center e para o catálogo da Meta.</p>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -10,14 +10,14 @@ import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
 
 // Coleções da loja selecionada e, dentro de cada uma, os produtos com preço, Custo do COG e BER.
 
-type Collection = { id: string; name: string; productIds: string[] };
+export type Collection = { id: string; name: string; productIds: string[] };
 
-const COLLECTIONS_KEY = "fv.v2.feed.collections";
-const COGS_KEY = "fv.v2.feed.cogs";
-const SITE_KEY = "fv.v2.feed.site";
+export const COLLECTIONS_KEY = "fv.v2.feed.collections";
+export const COGS_KEY = "fv.v2.feed.cogs";
+export const SITE_KEY = "fv.v2.feed.site";
 const REFRESH_DAYS = 4;
-type SiteSync = { url: string; syncedAt: string | null; data: SyncResult | null };
-const noSite = (): SiteSync => ({ url: "", syncedAt: null, data: null });
+export type SiteSync = { url: string; syncedAt: string | null; data: SyncResult | null };
+export const noSite = (): SiteSync => ({ url: "", syncedAt: null, data: null });
 const COSTS_KEY = "fv.v2.feed.costs";
 const VAT_KEY = "fv.v2.feed.vat";
 const ALL_PRODUCTS = "__all";
@@ -30,9 +30,9 @@ const noVat = (): Vat => ({ price: 0, costs: 0 });
 const VAT_RATES = [0, 25, 24, 23, 21, 20, 19, 10, 9, 7, 6];
 
 /** Um produto da loja (as variantes da Shopify juntas pelo handle). */
-type Item = { key: string; title: string; image: string; price: number | null; variants: number };
+export type Item = { key: string; title: string; image: string; price: number | null; variants: number };
 
-function groupProducts(products: FeedProduct[]): Item[] {
+export function groupProducts(products: FeedProduct[]): Item[] {
   const map = new Map<string, Item>();
   for (const p of products) {
     const key = p.itemGroupId || p.id;
