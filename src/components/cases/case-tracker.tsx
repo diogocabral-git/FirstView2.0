@@ -559,20 +559,8 @@ function groupFields(config: CaseConfig) {
 const stamp = (iso: string) =>
   new Date(iso).toLocaleString("pt-PT", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Lisbon" });
 
-function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onDelete, onReopen }: {
-  config: CaseConfig;
-  record: CaseRecord;
-  entries: CaseLogEntry[];
-  statusOf: (key: string) => CaseConfig["statuses"][number];
-  onStatus: (next: string) => void;
-  onNote: (text: string) => void;
-  onEdit: () => void;
-  onDelete: () => void;
-  onReopen: () => void;
-}) {
-  const [note, setNote] = useState("");
-  const st = statusOf(record.status);
-  const groups = groupFields(config);
+/** Todos os campos de um caso, agrupados (ficha do caso e Aprovações). */
+export function CaseFields({ config, record, className, wide }: { config: CaseConfig; record: CaseRecord; className?: string; wide?: boolean }) {
   const cur = curOf(config, record);
   const show = (f: CaseConfig["fields"][number]) => {
     const v = record[f.key];
@@ -587,6 +575,39 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
     if (f.type === "email") return <a href={`mailto:${v}`} className="text-primary hover:underline">{String(v)}</a>;
     return <span className="whitespace-pre-wrap break-words">{String(v)}</span>;
   };
+  return (
+    <div className={className}>
+      {groupFields(config).map((g) => (
+        <div key={g.name}>
+          {g.name && <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.name}</p>}
+          <dl className={cn("grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2", wide && "lg:grid-cols-4")}>
+            {g.fields.map((f) => (
+              <div key={f.key} className={cn("min-w-0", f.type === "textarea" && "sm:col-span-2", f.type === "textarea" && wide && "lg:col-span-4")}>
+                <dt className="text-muted-foreground">{f.label}</dt>
+                <dd className="mt-0.5">{show(f)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onDelete, onReopen }: {
+  config: CaseConfig;
+  record: CaseRecord;
+  entries: CaseLogEntry[];
+  statusOf: (key: string) => CaseConfig["statuses"][number];
+  onStatus: (next: string) => void;
+  onNote: (text: string) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onReopen: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const st = statusOf(record.status);
+  const cur = curOf(config, record);
   const sorted = [...entries].sort((a, b) => b.at.localeCompare(a.at));
 
   return (
@@ -626,21 +647,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
         </div>
       </div>
       <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
-        <div className="min-w-0 space-y-5">
-          {groups.map((g) => (
-            <div key={g.name}>
-              {g.name && <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.name}</p>}
-              <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-                {g.fields.map((f) => (
-                  <div key={f.key} className={cn("min-w-0", f.type === "textarea" && "sm:col-span-2")}>
-                    <dt className="text-muted-foreground">{f.label}</dt>
-                    <dd className="mt-0.5">{show(f)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          ))}
-        </div>
+        <CaseFields config={config} record={record} className="min-w-0 space-y-5" />
         <div className="min-w-0 lg:border-l lg:border-border lg:pl-6">
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Histórico</p>
           <form

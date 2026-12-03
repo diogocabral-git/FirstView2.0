@@ -4,10 +4,10 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ClipboardCheck, ExternalLink, X } from "lucide-react";
 import { readStoreFor, setActiveStore, STORES_KEY, useMounted, useStore, useStoreTick, writeStoreFor, type Store } from "@/lib/store";
-import { approvalOf, caseConfigs, reopenPending, logKey, type CaseConfig, type CaseLog, type CaseRecord } from "@/lib/cases";
+import { approvalOf, caseConfigs, refundPctOf, reopenPending, logKey, type CaseConfig, type CaseLog, type CaseRecord } from "@/lib/cases";
 import { dayShort } from "@/lib/dates";
 import { useUsername } from "@/lib/supabase/use-username";
-import { caseHref, curOf, fmtCur, fmtPercent } from "./case-tracker";
+import { CaseFields, caseHref, curOf, fmtCur, fmtPercent } from "./case-tracker";
 
 // Caixa de entrada do dono: casos de todas as lojas que estão à espera de aprovação.
 
@@ -83,8 +83,10 @@ function PendingCard({ item, showStore }: { item: Pending; showStore: boolean })
   const [note, setNote] = useState("");
   const cur = curOf(config, record);
   const field = config.approval?.field ?? "approvalStatus";
-  const refunded = config.refundedField ? record[config.refundedField] : null;
-  const notes = typeof record.notes === "string" ? record.notes : "";
+  const refundedRaw = config.refundedField ? Number(record[config.refundedField]) : NaN;
+  const pct = refundPctOf(config, record);
+  // Valor a devolver: o que foi indicado ou, sem ele, a % pedida sobre o valor da encomenda.
+  const toRefund = Number.isFinite(refundedRaw) && refundedRaw > 0 ? refundedRaw : (record.amount * pct) / 100;
 
   function decide(approve: boolean) {
     const records = readStoreFor<CaseRecord[]>(config.storageKey, store.id, noCases);
@@ -123,16 +125,13 @@ function PendingCard({ item, showStore }: { item: Pending; showStore: boolean })
             {String(record.order ?? "")}
             {record.customer ? <span className="font-normal text-muted-foreground"> · {String(record.customer)}</span> : null}
           </h3>
-          <p className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted-foreground">
-            <span>Encomenda: <span className="text-foreground">{fmtCur(record.amount, cur)}</span></span>
-            {record.reason ? <span>{String(record.reason)}</span> : null}
-            {record.threat === "Sim" ? <span className="text-red-400">Ameaça de chargeback / banco</span> : null}
-          </p>
+          {record.threat === "Sim" ? <p className="mt-1 text-sm text-red-400">Ameaça de chargeback / banco</p> : null}
         </div>
         <button onClick={open} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted">
           <ExternalLink className="size-4" /> Ver caso
         </button>
       </div>
+      <CaseFields config={config} record={record} wide className="space-y-4 border-t border-border px-5 py-4" />
       <div className="border-t border-border bg-amber-500/5 px-5 py-4">
         {type === "reopen" ? (
           <p className="text-sm">
@@ -141,14 +140,28 @@ function PendingCard({ item, showStore }: { item: Pending; showStore: boolean })
             <span className="mt-1 block whitespace-pre-wrap"><span className="text-muted-foreground">Motivo: </span>{String(record.reopenReason ?? "")}</span>
           </p>
         ) : (
-        <p className="text-sm">
-          <span className="text-muted-foreground">Proposta: </span>
-          <span className="font-medium">
-            {[record.resolution ?? record.type, typeof record.refundPct === "number" ? fmtPercent(record.refundPct) : null, typeof refunded === "number" ? fmtCur(refunded, cur) : null].filter(Boolean).join(" · ") || "ver notas"}
-          </span>
-        </p>
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-amber-300">Pedido de aprovação do reembolso</p>
+          <dl className="grid gap-3 text-sm sm:grid-cols-4">
+            <div>
+              <dt className="text-muted-foreground">Valor da encomenda</dt>
+              <dd className="mt-0.5 font-medium tabular-nums">{fmtCur(record.amount, cur)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Desconto pedido</dt>
+              <dd className="mt-0.5 font-medium tabular-nums">{fmtPercent(Math.round(pct * 100) / 100)}{record.resolution ? <span className="font-normal text-muted-foreground"> · {String(record.resolution)}</span> : null}</dd>
+            </div>
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 sm:-my-2">
+              <dt className="text-amber-300">Valor a reembolsar</dt>
+              <dd className="mt-0.5 text-xl font-semibold tabular-nums">{fmtCur(toRefund, cur)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Fica para a loja</dt>
+              <dd className="mt-0.5 font-medium tabular-nums">{fmtCur(Math.max(0, record.amount - toRefund), cur)}</dd>
+            </div>
+          </dl>
+        </div>
         )}
-        {type === "refund" && notes && <p className="mt-2 line-clamp-4 whitespace-pre-wrap text-sm text-muted-foreground">{notes}</p>}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={type === "reopen" ? "Nota para a equipa (opcional)" : "Nota para a equipa (opcional, ex.: oferece 40%)"} className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary sm:max-w-md" />
           <button onClick={() => decide(true)} className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500"><Check className="size-4" /> Aprovar</button>
