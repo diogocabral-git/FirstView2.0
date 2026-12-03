@@ -3,15 +3,15 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, MessageSquarePlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Lock, RotateCcw, ChevronLeft, ChevronRight, ExternalLink, MessageSquarePlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
 import { addDays, dayShort, MONTHS_LONG, shiftMonth, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { daysInMonth, isoDate, sumDays } from "@/lib/profit-sheet";
-import { APPROVAL_STATES, approvalOf, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
+import { APPROVAL_STATES, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
 import { useUsername } from "@/lib/supabase/use-username";
-import { askConfirm, showNotice } from "@/components/ui/dialog";
+import { askConfirm, askText, showNotice } from "@/components/ui/dialog";
 import { fmtMoney, fmtPct, parseNumber } from "@/components/profit-sheet/format";
 
 const toneClass: Record<Tone, string> = {
@@ -363,6 +363,11 @@ function Inner({ config }: { config: CaseConfig }) {
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">{fmtCur(r.amount, curOf(config, r))}</td>
                       {config.approval && <td className="px-4 py-2.5"><ApprovalBadge config={config} record={r} /></td>}
                       <td className="px-4 py-2.5">
+                        {isLocked(config, r) ? (
+                          <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium", toneClass[st.tone])}>
+                            <Lock className="size-3" /> {st.label}{reopenPending(r) ? " · reabertura pedida" : ""}
+                          </span>
+                        ) : (
                         <select
                           value={r.status}
                           onClick={(e) => e.stopPropagation()}
@@ -371,6 +376,7 @@ function Inner({ config }: { config: CaseConfig }) {
                         >
                           <StatusOptions config={config} approved={approvalOf(config, r) === "approved"} current={r.status} />
                         </select>
+                        )}
                       </td>
                     </tr>
                   );
@@ -550,7 +556,7 @@ function groupFields(config: CaseConfig) {
 const stamp = (iso: string) =>
   new Date(iso).toLocaleString("pt-PT", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Lisbon" });
 
-function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onDelete }: {
+function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onDelete, onReopen }: {
   config: CaseConfig;
   record: CaseRecord;
   entries: CaseLogEntry[];
@@ -559,6 +565,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   onNote: (text: string) => void;
   onEdit: () => void;
   onDelete: () => void;
+  onReopen: () => void;
 }) {
   const [note, setNote] = useState("");
   const st = statusOf(record.status);
@@ -595,11 +602,24 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
             <span className={cn("rounded-md px-2 py-1.5 text-sm font-medium", toneClass[outcomeOf(config, record) === "Ganha" ? "good" : "bad"])}>{outcomeOf(config, record)}</span>
           )}
           {config.approval && <ApprovalBadge config={config} record={record} size="sm" />}
-          <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
-            <StatusOptions config={config} approved={approvalOf(config, record) === "approved"} current={record.status} />
-          </select>
-          <button onClick={onEdit} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"><Pencil className="size-4" /> Editar</button>
-          <button aria-label="Apagar" onClick={onDelete} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
+          {isLocked(config, record) ? (
+            <>
+              <span className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium", toneClass[st.tone])}><Lock className="size-3.5" /> {st.label}</span>
+              {reopenPending(record) ? (
+                <span className={cn("rounded-md px-2 py-1.5 text-sm font-medium", toneClass.warning)}>Reabertura à espera de aprovação</span>
+              ) : (
+                <button onClick={onReopen} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"><RotateCcw className="size-4" /> Pedir reabertura</button>
+              )}
+            </>
+          ) : (
+            <>
+              <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
+                <StatusOptions config={config} approved={approvalOf(config, record) === "approved"} current={record.status} />
+              </select>
+              <button onClick={onEdit} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"><Pencil className="size-4" /> Editar</button>
+              <button aria-label="Apagar" onClick={onDelete} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
+            </>
+          )}
         </div>
       </div>
       <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
@@ -694,7 +714,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
   return (
     <div className="space-y-4">
       {back}
-      {editing ? (
+      {editing && !isLocked(config, record) ? (
         <CaseForm
           config={config}
           initial={record}
@@ -723,6 +743,17 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
           }}
           onNote={(text) => addLog("note", text)}
           onEdit={() => setEditing(true)}
+          onReopen={async () => {
+            const reason = await askText({
+              title: "Pedir reabertura",
+              body: `Este ${config.item} está concluído. Explica porque precisa de ser reaberto: o pedido vai para as Aprovações.`,
+              placeholder: "Motivo da reabertura (ex.: cliente voltou a reclamar)",
+              confirmLabel: "Enviar pedido",
+            });
+            if (!reason) return;
+            setRecords((prev) => prev.map((p) => (p.id === id ? { ...p, reopenStatus: "pending", reopenReason: reason, reopenBy: username, reopenAt: new Date().toISOString() } : p)));
+            addLog("status", `Pedido de reabertura: ${reason}`);
+          }}
           onDelete={async () => {
             if (!(await askConfirm({ tone: "danger", title: `Apagar este ${config.item}?`, body: "O caso e o histórico dele vão ser apagados e não dá para desfazer." }))) return;
             setRecords((prev) => prev.filter((p) => p.id !== id));

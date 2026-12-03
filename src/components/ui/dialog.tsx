@@ -3,13 +3,13 @@
 // Janela de confirmação da plataforma (em vez do confirm/alert do browser), no estilo do "Apagar a loja".
 // Uso: if (await askConfirm({ title, body })) { ... }   ·   await showNotice({ title, body })
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Tone = "danger" | "confirm" | "wait";
-type Request = { title: string; body?: string; confirmLabel?: string; cancelLabel?: string | null; tone: Tone; resolve: (ok: boolean) => void };
+type Request = { title: string; body?: string; confirmLabel?: string; cancelLabel?: string | null; tone: Tone; input?: { placeholder?: string }; resolve: (ok: boolean, text?: string) => void };
 
 let current: Request | null = null;
 const listeners = new Set<() => void>();
@@ -22,7 +22,20 @@ const subscribe = (cb: () => void) => {
 function open(req: Omit<Request, "resolve">) {
   current?.resolve(false);
   return new Promise<boolean>((resolve) => {
-    current = { ...req, resolve };
+    current = { ...req, resolve: (ok) => resolve(ok) };
+    emit();
+  });
+}
+
+/** Pede um texto obrigatório (ex.: motivo). Devolve null se cancelar. */
+export function askText(o: { title: string; body?: string; placeholder?: string; confirmLabel?: string }) {
+  current?.resolve(false);
+  return new Promise<string | null>((resolve) => {
+    current = {
+      tone: "wait", title: o.title, body: o.body, confirmLabel: o.confirmLabel ?? "Enviar", cancelLabel: "Cancelar",
+      input: { placeholder: o.placeholder },
+      resolve: (ok, text) => resolve(ok && text?.trim() ? text.trim() : null),
+    };
     emit();
   });
 }
@@ -37,11 +50,11 @@ export function showNotice(o: { title: string; body?: string }) {
   return open({ tone: "wait", title: o.title, body: o.body, confirmLabel: "Entendi", cancelLabel: null });
 }
 
-function close(ok: boolean) {
+function close(ok: boolean, text?: string) {
   const r = current;
   current = null;
   emit();
-  r?.resolve(ok);
+  r?.resolve(ok, text);
 }
 
 const TONES: Record<Tone, { box: string; title: string; button: string; Icon: typeof AlertTriangle }> = {
@@ -54,6 +67,11 @@ const TONES: Record<Tone, { box: string; title: string; button: string; Icon: ty
 export function DialogHost() {
   const req = useSyncExternalStore(subscribe, () => current, () => null);
   if (!req) return null;
+  return <Dialog key={req.title + (req.body ?? "")} req={req} />;
+}
+
+function Dialog({ req }: { req: Request }) {
+  const [text, setText] = useState("");
   const t = TONES[req.tone];
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4" onClick={() => close(false)}>
@@ -69,8 +87,23 @@ export function DialogHost() {
           {req.title}
         </p>
         {req.body && <p className="text-sm text-muted-foreground">{req.body}</p>}
+        {req.input && (
+          <textarea
+            autoFocus
+            rows={3}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={req.input.placeholder}
+            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+          />
+        )}
         <div className="flex gap-2">
-          <button autoFocus onClick={() => close(true)} className={cn("rounded-lg border px-3 py-1.5 text-sm font-medium", t.button)}>
+          <button
+            autoFocus={!req.input}
+            disabled={!!req.input && !text.trim()}
+            onClick={() => close(true, text)}
+            className={cn("rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-50", t.button)}
+          >
             {req.confirmLabel}
           </button>
           {req.cancelLabel && (

@@ -51,6 +51,8 @@ export type CaseConfig = {
   outcome?: { lostAtPct: number };
   /** Resumo de resultados (sempre acumulado): win vs loss, nº de casos e valor salvo. */
   outcomeStats?: boolean;
+  /** Depois de concluído não se edita nem apaga; reabrir é um pedido que vai para as Aprovações. */
+  lockClosed?: boolean;
   /** Sem o separador "Todos": a lista abre nos casos em aberto. */
   noAllFilter?: boolean;
   /** Esconder os resumos (cartões no topo e repartição por motivo). */
@@ -85,6 +87,13 @@ export function outcomeOf(config: CaseConfig, r: CaseRecord): Outcome | null {
   if (!st || st.open) return null;
   return refundPctOf(config, r) >= config.outcome.lostAtPct ? "Perdida" : "Ganha";
 }
+
+/** Caso concluído e trancado (só se reabre com aprovação do dono). */
+export function isLocked(config: CaseConfig, r: CaseRecord) {
+  if (!config.lockClosed) return false;
+  return config.statuses.find((s) => s.key === r.status)?.open === false;
+}
+export const reopenPending = (r: CaseRecord) => r.reopenStatus === "pending";
 
 export const approvalOf = (config: CaseConfig, r: CaseRecord): ApprovalState | null => {
   if (!config.approval) return null;
@@ -219,6 +228,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     deadlineField: "dueDate",
     hideStats: true,
     outcomeStats: true,
+    lockClosed: true,
     outcome: { lostAtPct: 70 },
     noAllFilter: true,
     fields: [
