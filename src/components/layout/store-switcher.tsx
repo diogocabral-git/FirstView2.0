@@ -11,6 +11,8 @@ const activeFallback = () => "main";
 
 /** Páginas com dados comuns a todas as lojas: aí o seletor não aparece. */
 const SHARED_PAGES = ["/competitors", "/brands", "/tasks"];
+/** Páginas onde não há vista "Todas as lojas" (os dados são sempre de uma loja). */
+const NO_COMBINED = ["/product-feed"];
 const isSharedPage = (path: string) => SHARED_PAGES.some((p) => path === p || path.startsWith(`${p}/`));
 
 /** Seletor de loja: escolher a loja ativa, adicionar e mudar o nome. */
@@ -19,10 +21,10 @@ export function StoreSwitcher() {
   const pathname = usePathname();
   if (isSharedPage(pathname)) return null;
   if (!mounted) return <div className="h-8 w-44 rounded-lg border border-border bg-card" />;
-  return <Switcher />;
+  return <Switcher allowAll={!NO_COMBINED.some((p) => pathname === p || pathname.startsWith(`${p}/`))} />;
 }
 
-function Switcher() {
+function Switcher({ allowAll }: { allowAll: boolean }) {
   const [stores, setStores] = useStore<Store[]>(STORES_KEY, storesFallback);
   const [active] = useStore<string>(ACTIVE_STORE_KEY, activeFallback);
   const [open, setOpen] = useState(false);
@@ -85,11 +87,13 @@ function Switcher() {
 
       {open && (
         <div className="absolute left-0 top-full z-50 mt-1 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-card p-1.5 shadow-xl">
-          <button onClick={() => choose(ALL_STORES)} className={cn("flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted", all && "bg-muted")}>
+{allowAll && (
+                      <button onClick={() => choose(ALL_STORES)} className={cn("flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted", all && "bg-muted")}>
             <Check className={cn("size-4 text-primary", !all && "invisible")} />
             Todas as lojas
             <span className="ml-auto text-xs text-muted-foreground">combinado</span>
           </button>
+          )}
           <p className="mt-1 border-t border-border px-2.5 pb-1 pt-2 text-xs font-medium uppercase text-muted-foreground">Lojas</p>
           {stores.map((s) =>
             removing?.id === s.id ? (

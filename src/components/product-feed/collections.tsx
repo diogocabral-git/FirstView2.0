@@ -1,0 +1,313 @@
+"use client";
+
+import { useState } from "react";
+import { ChevronLeft, ImageOff, Layers, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useStore } from "@/lib/store";
+import type { FeedProduct } from "@/lib/product-feed";
+import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
+
+// Coleções da loja selecionada e, dentro de cada uma, os produtos com preço, Custo do COG e BER.
+
+type Collection = { id: string; name: string; productIds: string[] };
+
+const COLLECTIONS_KEY = "fv.v2.feed.collections";
+const COGS_KEY = "fv.v2.feed.cogs";
+const ALL_PRODUCTS = "__all";
+const noCollections = (): Collection[] => [];
+const noCogs = (): Record<string, number> => ({});
+
+/** Um produto da loja (as variantes da Shopify juntas pelo handle). */
+type Item = { key: string; title: string; image: string; price: number | null; variants: number };
+
+function groupProducts(products: FeedProduct[]): Item[] {
+  const map = new Map<string, Item>();
+  for (const p of products) {
+    const key = p.itemGroupId || p.id;
+    const cur = map.get(key);
+    if (!cur) {
+      map.set(key, { key, title: p.title, image: p.imageLink, price: p.price, variants: 1 });
+    } else {
+      cur.variants += 1;
+      if (p.price !== null && (cur.price === null || p.price < cur.price)) cur.price = p.price;
+      if (!cur.image && p.imageLink) cur.image = p.imageLink;
+    }
+  }
+  return [...map.values()].sort((a, b) => a.title.localeCompare(b.title, "pt"));
+}
+
+/** Breakeven ROAS: o ROAS mínimo para não perder dinheiro = preço ÷ (preço − custo). */
+export function breakevenRoas(price: number | null, cogs: number | undefined) {
+  if (price === null || cogs === undefined || price <= 0) return null;
+  if (cogs >= price) return Infinity;
+  return price / (price - cogs);
+}
+
+const fmtBer = (v: number) => v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function Collections({ products, onImport }: { products: FeedProduct[]; onImport: () => void }) {
+  const [collections, setCollections] = useStore<Collection[]>(COLLECTIONS_KEY, noCollections);
+  const [cogs, setCogs] = useStore<Record<string, number>>(COGS_KEY, noCogs);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Collection | "new" | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const items = groupProducts(products);
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  const itemsOf = (c: Collection) => c.productIds.map((k) => byKey.get(k)).filter((i): i is Item => !!i);
+  const missing = (list: Item[]) => list.filter((i) => cogs[i.key] === undefined).length;
+
+  const open = openId === ALL_PRODUCTS ? { id: ALL_PRODUCTS, name: "Todos os produtos", productIds: items.map((i) => i.key) } : collections.find((c) => c.id === openId);
+
+  const form = editing && (
+    <CollectionForm
+      initial={editing === "new" ? null : editing}
+      items={items}
+      onCancel={() => setEditing(null)}
+      onSave={(c) => {
+        setCollections((prev) => (prev.some((p) => p.id === c.id) ? prev.map((p) => (p.id === c.id ? c : p)) : [...prev, c]));
+        setEditing(null);
+        setOpenId(c.id);
+      }}
+    />
+  );
+
+  if (open) {
+    const list = itemsOf(open);
+    const real = open.id !== ALL_PRODUCTS;
+    return (
+      <div className="space-y-4">
+        <button onClick={() => { setOpenId(null); setConfirmDelete(false); setEditing(null); }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <ChevronLeft className="size-4" /> Coleções
+        </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">{open.name}</h2>
+            <p className="text-sm text-muted-foreground">
+              {list.length} {list.length === 1 ? "produto" : "produtos"}
+              {missing(list) > 0 && <span className="text-red-400"> · {missing(list)} sem Custo do COG</span>}
+            </p>
+          </div>
+          {real && (
+            <div className="flex gap-2">
+              <button onClick={() => setEditing(open as Collection)} className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm hover:bg-muted">
+                <Pencil className="size-4" /> Editar coleção
+              </button>
+              <button aria-label="Apagar coleção" onClick={() => setConfirmDelete(true)} className="rounded-lg border border-border bg-card p-2 text-muted-foreground hover:bg-muted hover:text-red-400">
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {confirmDelete && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm">
+            <span>Apagar a coleção &quot;{open.name}&quot;? Os produtos e os custos ficam guardados.</span>
+            <button
+              onClick={() => {
+                setCollections((prev) => prev.filter((c) => c.id !== open.id));
+                setOpenId(null);
+                setConfirmDelete(false);
+              }}
+              className="rounded-lg bg-red-600 px-3 py-1.5 font-medium text-white hover:bg-red-500"
+            >
+              Apagar
+            </button>
+            <button onClick={() => setConfirmDelete(false)} className="rounded-lg px-3 py-1.5 text-muted-foreground hover:bg-muted">Cancelar</button>
+          </div>
+        )}
+
+        {form}
+
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
+          <table className="w-full min-w-[620px] text-sm">
+            <thead className="text-muted-foreground">
+              <tr className="border-b border-border">
+                <th className="px-4 py-2.5 text-left font-medium">Produto</th>
+                <th className="px-4 py-2.5 text-right font-medium">Preço</th>
+                <th className="w-44 px-4 py-2.5 text-left font-medium">Custo do COG</th>
+                <th className="px-4 py-2.5 text-right font-medium" title="Breakeven ROAS: preço ÷ (preço − custo)">BER</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-4 py-12 text-center text-muted-foreground">
+                    {real ? <>Esta coleção ainda não tem produtos. <button onClick={() => setEditing(open as Collection)} className="text-primary hover:underline">Escolher produtos</button></> : "Ainda não há produtos nesta loja."}
+                  </td>
+                </tr>
+              )}
+              {list.map((i) => {
+                const cost = cogs[i.key];
+                const ber = breakevenRoas(i.price, cost);
+                return (
+                  <tr key={i.key} className="border-b border-border align-top last:border-0">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        {i.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={i.image} alt="" className="size-10 shrink-0 rounded-md bg-muted object-cover" />
+                        ) : (
+                          <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted"><ImageOff className="size-4 text-muted-foreground" /></span>
+                        )}
+                        <div className="min-w-0">
+                          <p className="line-clamp-2">{i.title || <span className="text-muted-foreground">Sem nome</span>}</p>
+                          {i.variants > 1 && <p className="text-xs text-muted-foreground">{i.variants} variantes</p>}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">{i.price === null ? "—" : fmtMoney(i.price)}</td>
+                    <td className="px-4 py-3">
+                      <CogsInput
+                        value={cost}
+                        onChange={(v) =>
+                          setCogs((prev) => {
+                            const next = { ...prev };
+                            if (v === null) delete next[i.key];
+                            else next[i.key] = v;
+                            return next;
+                          })
+                        }
+                      />
+                      {cost === undefined && <p className="mt-1 text-xs text-red-400">Preenche o Custo do COG</p>}
+                    </td>
+                    <td className="px-4 py-3 text-right font-medium tabular-nums">
+                      {ber === null ? "" : ber === Infinity ? <span className="text-red-400">Sem margem</span> : fmtBer(ber)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-xs text-muted-foreground">BER (breakeven ROAS) = preço ÷ (preço − Custo do COG). Abaixo deste ROAS o produto dá prejuízo nos anúncios.</p>
+      </div>
+    );
+  }
+
+  const allMissing = missing(items);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">Coleções</h2>
+        <button onClick={() => setEditing("new")} disabled={!items.length} className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">
+          <Plus className="size-4" /> Nova coleção
+        </button>
+      </div>
+
+      {form}
+
+      {!items.length ? (
+        <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
+          Esta loja ainda não tem produtos. <button onClick={onImport} className="text-primary hover:underline">Importa o CSV da Shopify</button> para criar as coleções.
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <CollectionCard name="Todos os produtos" count={items.length} missing={allMissing} muted onClick={() => setOpenId(ALL_PRODUCTS)} />
+          {collections.map((c) => {
+            const list = itemsOf(c);
+            return <CollectionCard key={c.id} name={c.name} count={list.length} missing={missing(list)} onClick={() => setOpenId(c.id)} />;
+          })}
+          {collections.length === 0 && (
+            <button onClick={() => setEditing("new")} className="flex min-h-28 items-center justify-center gap-2 rounded-xl border border-dashed border-border text-sm text-muted-foreground hover:border-primary/50 hover:text-foreground">
+              <Plus className="size-4" /> Criar a primeira coleção
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CollectionCard({ name, count, missing, muted, onClick }: { name: string; count: number; missing: number; muted?: boolean; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex min-h-28 flex-col justify-between rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/50">
+      <div className="flex items-center gap-3">
+        <span className={cn("flex size-9 items-center justify-center rounded-lg", muted ? "bg-muted text-muted-foreground" : "bg-primary/15 text-primary")}><Layers className="size-4" /></span>
+        <p className="font-semibold">{name}</p>
+      </div>
+      <p className="mt-3 text-sm text-muted-foreground">
+        {count} {count === 1 ? "produto" : "produtos"}
+        {missing > 0 && <span className="text-red-400"> · {missing} sem Custo do COG</span>}
+      </p>
+    </button>
+  );
+}
+
+function CogsInput({ value, onChange }: { value: number | undefined; onChange: (v: number | null) => void }) {
+  const [text, setText] = useState(value === undefined ? "" : String(value).replace(".", ","));
+  return (
+    <div className="relative">
+      <input
+        inputMode="decimal"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          const v = text.trim() ? parseNumber(text) : null;
+          onChange(v);
+          setText(v === null ? "" : String(v).replace(".", ","));
+        }}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        className={cn(
+          "w-full rounded-lg border bg-background py-1.5 pl-3 pr-7 text-right text-sm tabular-nums outline-none focus:border-primary",
+          value === undefined ? "border-red-500/50" : "border-border",
+        )}
+      />
+      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">€</span>
+    </div>
+  );
+}
+
+function CollectionForm({ initial, items, onSave, onCancel }: { initial: Collection | null; items: Item[]; onSave: (c: Collection) => void; onCancel: () => void }) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [picked, setPicked] = useState<Set<string>>(new Set(initial?.productIds ?? []));
+  const [query, setQuery] = useState("");
+  const shown = items.filter((i) => !query || i.title.toLowerCase().includes(query.toLowerCase()));
+  const toggle = (k: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        onSave({ id: initial?.id ?? `col${Date.now().toString(36)}`, name: name.trim(), productIds: items.map((i) => i.key).filter((k) => picked.has(k)) });
+      }}
+      className="space-y-4 rounded-xl border border-border bg-card p-5"
+    >
+      <h3 className="font-semibold">{initial ? "Editar coleção" : "Nova coleção"}</h3>
+      <label className="flex max-w-md flex-col gap-1 text-sm">
+        <span className="text-muted-foreground">Nome da coleção *</span>
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Vestidos" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+      </label>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">Produtos ({picked.size} escolhidos)</p>
+          <label className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm">
+            <Search className="size-4 text-muted-foreground" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar produto" className="w-36 bg-transparent outline-none" />
+          </label>
+        </div>
+        <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+          {shown.map((i) => (
+            <label key={i.key} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-muted">
+              <input type="checkbox" checked={picked.has(i.key)} onChange={() => toggle(i.key)} className="size-4 accent-[var(--color-primary)]" />
+              <span className="min-w-0 flex-1 truncate">{i.title || i.key}</span>
+              <span className="tabular-nums text-muted-foreground">{i.price === null ? "" : fmtMoney(i.price)}</span>
+            </label>
+          ))}
+          {shown.length === 0 && <p className="px-3 py-4 text-center text-sm text-muted-foreground">Nenhum produto encontrado.</p>}
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <button disabled={!name.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
+        <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
+      </div>
+    </form>
+  );
+}

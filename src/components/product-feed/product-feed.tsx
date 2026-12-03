@@ -3,7 +3,8 @@
 import { useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Download, ImageOff, Pencil, Plus, Search, Settings2, Trash2, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useMounted, useStore } from "@/lib/store";
+import { ACTIVE_STORE_KEY, ALL_STORES, useMounted, useStore } from "@/lib/store";
+import { Collections } from "./collections";
 import {
   blankProduct, defaultFeedSettings, FEED_KEY, FEED_SETTINGS_KEY, fromShopifyCsv, toCsv, validate,
   type FeedProduct, type FeedSettings,
@@ -13,10 +14,24 @@ import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
 const emptyList = (): FeedProduct[] => [];
 const settingsFallback = () => defaultFeedSettings;
 
+const activeFallback = () => "main";
+
 export function ProductFeed() {
   const mounted = useMounted();
+  const [active] = useStore<string>(ACTIVE_STORE_KEY, activeFallback);
   if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
-  return <Inner />;
+  // As coleções são de cada loja: aqui não há vista combinada.
+  if (active === ALL_STORES) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-semibold">Product Feed</h1>
+        <div className="rounded-xl border border-dashed border-border bg-card py-16 text-center text-muted-foreground">
+          O Product Feed é de cada loja. Escolhe uma loja no seletor do topo para ver as coleções e os produtos dela.
+        </div>
+      </div>
+    );
+  }
+  return <Inner key={active} />;
 }
 
 function download(name: string, text: string) {
@@ -36,6 +51,7 @@ function Inner() {
   const [query, setQuery] = useState("");
   const [showSettings, setShowSettings] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [tab, setTab] = useState<"collections" | "feed">("collections");
   const fileRef = useRef<HTMLInputElement>(null);
 
   const withIssues = products.map((p) => ({ p, issues: validate(p) }));
@@ -121,12 +137,10 @@ function Inner() {
         </div>
       )}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Produtos" value={String(products.length)} sub={`${okCount} prontos · ${errorCount} com erros`} />
-        <Stat label="Saúde do feed" value={products.length ? `${health}%` : "—"} sub="produtos sem erros" tone={products.length && health < 80 ? "warning" : undefined} />
-        <FeedCard label="Google Merchant Center" count={googleCount} onDownload={() => download("feed-google.csv", toCsv(products, "google", settings))} />
-        <FeedCard label="Catálogo da Meta" count={metaCount} onDownload={() => download("feed-meta.csv", toCsv(products, "meta", settings))} />
-      </section>
+      <div className="flex w-fit rounded-lg border border-border bg-card p-0.5 text-sm">
+        <button onClick={() => setTab("collections")} className={cn("rounded-md px-3 py-1.5", tab === "collections" ? "bg-muted font-medium" : "text-muted-foreground")}>Coleções</button>
+        <button onClick={() => setTab("feed")} className={cn("rounded-md px-3 py-1.5", tab === "feed" ? "bg-muted font-medium" : "text-muted-foreground")}>Feed Google / Meta</button>
+      </div>
 
       {editing && (
         <ProductForm
@@ -140,6 +154,17 @@ function Inner() {
           }}
         />
       )}
+
+      {tab === "collections" ? (
+        <Collections products={products} onImport={() => fileRef.current?.click()} />
+      ) : (
+        <>
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Produtos" value={String(products.length)} sub={`${okCount} prontos · ${errorCount} com erros`} />
+        <Stat label="Saúde do feed" value={products.length ? `${health}%` : "—"} sub="produtos sem erros" tone={products.length && health < 80 ? "warning" : undefined} />
+        <FeedCard label="Google Merchant Center" count={googleCount} onDownload={() => download("feed-google.csv", toCsv(products, "google", settings))} />
+        <FeedCard label="Catálogo da Meta" count={metaCount} onDownload={() => download("feed-meta.csv", toCsv(products, "meta", settings))} />
+      </section>
 
       <div className="rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
@@ -232,6 +257,8 @@ function Inner() {
       <p className="text-xs text-muted-foreground">
         Os ficheiros exportados só incluem produtos sem erros. Na Google: Merchant Center, Produtos, Fontes de dados, adicionar ficheiro. Na Meta: Commerce Manager, Catálogo, Fontes de dados, carregar ficheiro.
       </p>
+        </>
+      )}
     </div>
   );
 }
