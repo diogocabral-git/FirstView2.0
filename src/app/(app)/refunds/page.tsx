@@ -1,5 +1,5 @@
-import { CaseTracker } from "@/components/cases/case-tracker";
+import { RefundsReport } from "@/components/cases/refunds-report";
 
 export default function Page() {
-  return <CaseTracker kind="refunds" />;
+  return <RefundsReport />;
 }
