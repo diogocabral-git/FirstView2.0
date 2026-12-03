@@ -310,7 +310,7 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
     notes: initial?.notes ?? "",
     googleAdsUrl: initial?.googleAdsUrl ?? "",
   });
-  const companyValid = v.name.trim() && v.niche.trim() && v.country.trim();
+  const companyValid = v.name.trim() && v.niche.trim() && v.country.trim() && v.googleAdsUrl.trim();
   return (
     <form
       onSubmit={(e) => {
@@ -334,7 +334,7 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho *</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: roupa" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Mercado *</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Estados Unidos" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4">
-          <span className="text-muted-foreground">Página da empresa no Google Ads Transparency (opcional)</span>
+          <span className="text-muted-foreground">Página da empresa no Google Ads Transparency *</span>
           <input value={v.googleAdsUrl} onChange={(e) => setV({ ...v, googleAdsUrl: e.target.value })} placeholder="https://adstransparency.google.com/advertiser/AR…" className={inputCls} />
           <span className="text-xs text-muted-foreground">Pesquisa o nome da empresa no Google Ads Transparency, abre o anunciante e cola aqui o link. O botão passa a abrir diretamente os anúncios dela.</span>
         </label>
