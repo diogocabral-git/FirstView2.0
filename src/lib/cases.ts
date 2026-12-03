@@ -45,7 +45,9 @@ export type CaseConfig = {
    *  reembolso o caso vai sozinho para as Aprovações, onde só o dono aprova ou recusa. */
   approval?: { field: string; threshold: number };
   /** Estados antigos convertidos para o modelo atual (estado + aprovação). */
-  legacy?: Record<string, { status: string; approval?: ApprovalState }>;
+  legacy?: Record<string, { status: string; approval?: ApprovalState; set?: Record<string, string> }>;
+  /** Campo com o resultado do caso (Ganha / Perdida), usado no win vs loss. */
+  outcomeField?: string;
   /** Resumo de resultados (sempre acumulado): win vs loss, nº de casos e valor salvo. */
   outcomeStats?: boolean;
   /** Sem o separador "Todos": a lista abre nos casos em aberto. */
@@ -84,7 +86,7 @@ export function migrateRecords(config: CaseConfig, records: CaseRecord[]): CaseR
     const m = config.legacy![r.status];
     if (!m) return r;
     changed = true;
-    return { ...r, status: m.status, ...(m.approval ? { [config.approval!.field]: m.approval } : {}) };
+    return { ...r, status: m.status, ...(m.approval ? { [config.approval!.field]: m.approval } : {}), ...(m.set ?? {}) };
   });
   return changed ? out : null;
 }
@@ -193,13 +195,15 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       approved: { status: "open", approval: "approved" },
       waiting: { status: "open" },
       escalated: { status: "open" },
-      settled: { status: "closed" },
-      lost: { status: "closed" },
+      settled: { status: "closed", set: { outcome: "Perdida" } },
+      lost: { status: "closed", set: { outcome: "Perdida" } },
+      won: { status: "closed", set: { outcome: "Ganha" } },
     },
     refundedField: "refunded",
     deadlineField: "dueDate",
     hideStats: true,
     outcomeStats: true,
+    outcomeField: "outcome",
     noAllFilter: true,
     fields: [
       { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
@@ -219,6 +223,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       { key: "dueDate", label: "Prazo de resposta", type: "date", inTable: true, group: CASE },
       { key: "tracking", label: "Tracking da encomenda", type: "text", placeholder: "Nº ou link", group: CASE },
       { key: "link", label: "Link do caso", type: "url", placeholder: "PayPal, Shopify, email…", group: CASE },
+      { key: "outcome", label: "Resultado", type: "select", options: ["Ganha", "Perdida"], group: RESOLUTION },
       { key: "resolution", label: "Solução", type: "select", options: ["Reembolso total", "Reembolso parcial", "Reenvio", "Troca", "Cupão", "Sem compensação"], group: RESOLUTION },
       { key: "refundPct", label: "% de reembolso oferecida", type: "percent", inTable: true, placeholder: "Ex.: 30", group: RESOLUTION },
       { key: "refunded", label: "Valor reembolsado", type: "money", placeholder: "0,00", group: RESOLUTION },
@@ -226,8 +231,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     ],
     statuses: [
       { key: "open", label: "Aberta", tone: "warning", open: true },
-      { key: "won", label: "Resolvida a favor", tone: "good", open: false, won: true },
-      { key: "closed", label: "Perdida", tone: "bad", open: false, lost: true },
+      { key: "closed", label: "Concluída", tone: "good", open: false },
     ],
   },
 };

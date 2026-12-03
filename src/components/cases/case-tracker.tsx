@@ -176,8 +176,9 @@ function Inner({ config }: { config: CaseConfig }) {
       </div>
 
       {config.outcomeStats && (() => {
-        const won = records.filter((r) => statusOf(r.status).won);
-        const lost = records.filter((r) => statusOf(r.status).lost);
+        const of = config.outcomeField;
+        const won = records.filter((r) => (of ? r[of] === "Ganha" : statusOf(r.status).won));
+        const lost = records.filter((r) => (of ? r[of] === "Perdida" : statusOf(r.status).lost));
         const decided = won.length + lost.length;
         const allCur = (() => {
           const counts = new Map<string, number>();
@@ -197,12 +198,12 @@ function Inner({ config }: { config: CaseConfig }) {
             <Stat
               label="Nº de disputas"
               value={String(records.length)}
-              sub={`${records.length - decided} em aberto · ${decided} decidida${decided === 1 ? "" : "s"}`}
+              sub={`${records.filter((r) => statusOf(r.status).open).length} em aberto · ${records.filter((r) => !statusOf(r.status).open).length} concluída${records.filter((r) => !statusOf(r.status).open).length === 1 ? "" : "s"}`}
             />
             <Stat
               label="Valor salvo acumulado"
               value={fmtCur(saved, allCur)}
-              sub={lostValue ? `${fmtCur(lostValue, allCur)} perdidos` : "nas disputas resolvidas a favor"}
+              sub={lostValue ? `${fmtCur(lostValue, allCur)} perdidos` : "nas disputas ganhas"}
             />
           </section>
         );
@@ -269,8 +270,8 @@ function Inner({ config }: { config: CaseConfig }) {
             <div className="flex flex-wrap gap-1 text-sm">
               {[
                 ...(config.noAllFilter ? [] : [{ key: "all", label: "Todos" }]),
-                ...(config.statuses.length > 2 ? [{ key: "open", label: "Em aberto" }] : []),
-                ...config.statuses.filter((s) => !(config.statuses.length > 2 && s.key === "open")).map((s) => ({ key: s.key, label: s.label })),
+                ...(config.statuses.length > 2 || config.noAllFilter ? [{ key: "open", label: "Em aberto" }] : []),
+                ...config.statuses.filter((s) => !((config.statuses.length > 2 || config.noAllFilter) && s.key === "open")).map((s) => ({ key: s.key, label: s.label })),
                 ...(config.approval ? [{ key: "ap:pending", label: "À espera de aprovação" }] : []),
               ].map((f) => (
                 <button key={f.key} onClick={() => setStatusFilter(f.key)} className={cn("rounded-md px-2.5 py-1", statusFilter === f.key ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>
