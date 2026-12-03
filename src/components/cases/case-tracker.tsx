@@ -88,6 +88,27 @@ function outcomeNote(config: CaseConfig, r: CaseRecord) {
   const pct = refundPctOf(config, r);
   return ` · Resultado: ${o} (reembolso de ${fmtPercent(Math.round(pct * 100) / 100)}, ${o === "Perdida" ? "igual ou acima" : "abaixo"} de ${config.outcome.lostAtPct}%)`;
 }
+/** Só se conclui um caso com o reembolso aprovado. */
+const statusOf0 = (config: CaseConfig, key: string) => !!config.statuses.find((s) => s.key === key)?.open;
+const WAIT_APPROVAL = "aguarde pela aprovação";
+function blockedStatus(config: CaseConfig, approved: boolean, key: string) {
+  if (!config.approval || approved) return false;
+  return !config.statuses.find((s) => s.key === key)?.open;
+}
+function StatusOptions({ config, approved, current, dark = true }: { config: CaseConfig; approved: boolean; current: string; dark?: boolean }) {
+  return (
+    <>
+      {config.statuses.map((s) => {
+        const blocked = s.key !== current && blockedStatus(config, approved, s.key);
+        return (
+          <option key={s.key} value={s.key} disabled={blocked} className={dark ? "bg-card text-foreground" : undefined}>
+            {blocked ? `${s.label} (${WAIT_APPROVAL})` : s.label}
+          </option>
+        );
+      })}
+    </>
+  );
+}
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function CaseTracker({ kind }: { kind: CaseConfig["kind"] }) {
@@ -114,7 +135,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const addLog = (id: string, kind: CaseLogEntry["kind"], text: string) =>
     setLog((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), { at: new Date().toISOString(), by: username, text, kind }] }));
   const changeStatus = (r: CaseRecord, next: string) => {
-    if (next === r.status) return;
+    if (next === r.status || blockedStatus(config, approvalOf(config, r) === "approved", next)) return;
     setRecords((prev) => prev.map((p) => (p.id === r.id ? { ...p, status: next } : p)));
     addLog(r.id, "status", `Estado: ${statusOf(r.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...r, status: next })}`);
   };
@@ -339,7 +360,7 @@ function Inner({ config }: { config: CaseConfig }) {
                           onChange={(e) => changeStatus(r, e.target.value)}
                           className={cn("rounded-md border-0 px-2 py-1 text-xs font-medium outline-none", toneClass[st.tone])}
                         >
-                          {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
+                          <StatusOptions config={config} approved={approvalOf(config, r) === "approved"} current={r.status} />
                         </select>
                       </td>
                     </tr>
@@ -417,6 +438,8 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
   const groups = groupFields(config);
   const pctNow = parseNumber(values.refundPct ?? "");
   const goesToApproval = !!config.approval && pctNow !== null && pctNow >= config.approval.threshold;
+  // Aprovado depois de guardar: abaixo do limite fica aprovado; acima, só se já estava aprovado e a % não mudou.
+  const formApproved = !!config.approval && pctNow !== null && (pctNow < config.approval.threshold || (initial?.refundPct === pctNow && initial !== null && approvalOf(config, initial) === "approved"));
   const sym = SYMBOL[curOf(config, values)] ?? "€";
   const amount = parseNumber(config.amountFrom ? values[config.amountFrom] ?? "" : values.amount);
   const missing = config.fields.filter((f) => f.required && !values[f.key]?.trim());
@@ -424,7 +447,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
 
   function save() {
     if (!valid) return;
-    const rec: CaseRecord = { ...(initial ?? {}), id: initial?.id ?? uid(), date: values.date, amount: amount!, status: values.status };
+    const rec: CaseRecord = { ...(initial ?? {}), id: initial?.id ?? uid(), date: values.date, amount: amount!, status: blockedStatus(config, formApproved, values.status) ? (initial && statusOf0(config, initial.status) ? initial.status : config.statuses[0].key) : values.status };
     for (const f of config.fields) {
       const raw = values[f.key]?.trim() ?? "";
       rec[f.key] = raw === "" ? null : isNum(f.type) ? parseNumber(raw) : raw;
@@ -449,7 +472,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
         )}
         <Field label="Estado">
           <select value={values.status} onChange={(e) => set("status", e.target.value)} className={inputCls}>
-            {config.statuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            <StatusOptions config={config} approved={formApproved} current={initial?.status ?? ""} dark={false} />
           </select>
         </Field>
       </div>
@@ -564,7 +587,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
           )}
           {config.approval && <ApprovalBadge config={config} record={record} size="sm" />}
           <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
-            {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
+            <StatusOptions config={config} approved={approvalOf(config, record) === "approved"} current={record.status} />
           </select>
           <button onClick={onEdit} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"><Pencil className="size-4" /> Editar</button>
           <button aria-label="Apagar" onClick={onDelete} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
@@ -685,7 +708,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
           entries={log[id] ?? []}
           statusOf={statusOf}
           onStatus={(next) => {
-            if (next === record.status) return;
+            if (next === record.status || blockedStatus(config, approvalOf(config, record) === "approved", next)) return;
             setRecords((prev) => prev.map((p) => (p.id === id ? { ...p, status: next } : p)));
             addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...record, status: next })}`);
           }}
