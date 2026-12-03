@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ClipboardCheck, ExternalLink, X } from "lucide-react";
 import { readStoreFor, setActiveStore, STORES_KEY, useMounted, useStore, useStoreTick, writeStoreFor, type Store } from "@/lib/store";
-import { caseConfigs, logKey, type CaseConfig, type CaseLog, type CaseRecord } from "@/lib/cases";
+import { approvalOf, caseConfigs, logKey, type CaseConfig, type CaseLog, type CaseRecord } from "@/lib/cases";
 import { dayShort } from "@/lib/dates";
 import { useUsername } from "@/lib/supabase/use-username";
 import { caseHref, curOf, fmtCur, fmtPercent } from "./case-tracker";
@@ -27,7 +27,7 @@ function usePending(): Pending[] {
     for (const store of stores.length ? stores : defaultStores()) {
       for (const config of KINDS) {
         for (const record of readStoreFor<CaseRecord[]>(config.storageKey, store.id, noCases)) {
-          if (record.status === config.approval!.waiting) out.push({ store, config, record });
+          if (approvalOf(config, record) === "pending") out.push({ store, config, record });
         }
       }
     }
@@ -81,20 +81,18 @@ function PendingCard({ item, showStore }: { item: Pending; showStore: boolean })
   const username = useUsername();
   const [note, setNote] = useState("");
   const cur = curOf(config, record);
-  const ap = config.approval!;
+  const field = config.approval!.field;
   const refunded = config.refundedField ? record[config.refundedField] : null;
   const notes = typeof record.notes === "string" ? record.notes : "";
 
   function decide(approve: boolean) {
-    const next = approve ? ap.approved : ap.rejected;
-    const label = (key: string) => config.statuses.find((s) => s.key === key)?.label ?? key;
     const records = readStoreFor<CaseRecord[]>(config.storageKey, store.id, noCases);
-    writeStoreFor(config.storageKey, store.id, records.map((r) => (r.id === record.id ? { ...r, status: next } : r)));
+    writeStoreFor(config.storageKey, store.id, records.map((r) => (r.id === record.id ? { ...r, [field]: approve ? "approved" : "rejected" } : r)));
     const log = readStoreFor<CaseLog>(logKey(config), store.id, noLog);
     const at = new Date().toISOString();
     const entries = [
       ...(log[record.id] ?? []),
-      { at, by: username, kind: "status" as const, text: `${approve ? "Aprovado" : "Recusado"} · Estado: ${label(record.status)} → ${label(next)}` },
+      { at, by: username, kind: "status" as const, text: approve ? "Reembolso aprovado" : "Reembolso recusado" },
       ...(note.trim() ? [{ at, by: username, kind: "note" as const, text: note.trim() }] : []),
     ];
     writeStoreFor(logKey(config), store.id, { ...log, [record.id]: entries });

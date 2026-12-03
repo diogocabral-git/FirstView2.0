@@ -41,10 +41,11 @@ export type CaseConfig = {
   amountFrom?: string;
   /** Campo com a moeda do caso (GBP, EUR, USD). */
   currencyField?: string;
-  /** Fluxo de aprovação: quem gere o caso pede, o dono aprova ou recusa. */
-  approval?: { waiting: string; approved: string; rejected: string };
-  /** % de reembolso a partir da qual o caso vai sozinho para as Aprovações. */
-  approvalThreshold?: number;
+  /** Aprovação do valor de reembolso (campo à parte do estado do caso): a partir de `threshold`% de
+   *  reembolso o caso vai sozinho para as Aprovações, onde só o dono aprova ou recusa. */
+  approval?: { field: string; threshold: number };
+  /** Estados antigos convertidos para o modelo atual (estado + aprovação). */
+  legacy?: Record<string, { status: string; approval?: ApprovalState }>;
   /** Esconder os resumos (cartões no topo e repartição por motivo). */
   hideStats?: boolean;
 };
@@ -56,6 +57,30 @@ export type CaseRecord = {
   status: string;
   [key: string]: string | number | null;
 };
+
+export type ApprovalState = "pending" | "approved" | "rejected";
+export const APPROVAL_STATES: Record<ApprovalState, { label: string; tone: Tone }> = {
+  pending: { label: "À espera de aprovação", tone: "warning" },
+  approved: { label: "Aprovado", tone: "good" },
+  rejected: { label: "Recusado", tone: "bad" },
+};
+export const approvalOf = (config: CaseConfig, r: CaseRecord): ApprovalState | null => {
+  const v = config.approval ? r[config.approval.field] : null;
+  return v === "pending" || v === "approved" || v === "rejected" ? v : null;
+};
+
+/** Converte registos guardados com estados antigos. Devolve null se nada mudou. */
+export function migrateRecords(config: CaseConfig, records: CaseRecord[]): CaseRecord[] | null {
+  if (!config.legacy || !config.approval) return null;
+  let changed = false;
+  const out = records.map((r) => {
+    const m = config.legacy![r.status];
+    if (!m) return r;
+    changed = true;
+    return { ...r, status: m.status, ...(m.approval ? { [config.approval!.field]: m.approval } : {}) };
+  });
+  return changed ? out : null;
+}
 
 /** Entrada do histórico de um caso (notas e mudanças de estado). */
 export type CaseLogEntry = { at: string; by: string | null; text: string; kind: "note" | "status" | "created" | "edited" };
@@ -80,7 +105,8 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     amountLabel: "Valor da encomenda",
     amountFrom: "orderValue",
     currencyField: "currency",
-    approval: { waiting: "awaiting_approval", approved: "approved", rejected: "rejected" },
+    approval: { field: "approvalStatus", threshold: 30 },
+    legacy: { awaiting_approval: { status: "review", approval: "pending" } },
     refundedField: "refunded",
     rateLabel: "Taxa de reembolso",
     fields: [
@@ -106,7 +132,6 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     ],
     statuses: [
       { key: "requested", label: "Pedido", tone: "warning", open: true },
-      { key: "awaiting_approval", label: "À espera de aprovação", tone: "warning", open: true },
       { key: "review", label: "Em análise", tone: "neutral", open: true },
       { key: "awaiting_return", label: "À espera da devolução", tone: "neutral", open: true },
       { key: "approved", label: "Aprovado", tone: "neutral", open: true },
@@ -155,11 +180,18 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     amountLabel: "Valor da encomenda",
     amountFrom: "orderValue",
     currencyField: "currency",
-    approval: { waiting: "awaiting_approval", approved: "approved", rejected: "open" },
-    approvalThreshold: 30,
+    approval: { field: "approvalStatus", threshold: 30 },
+    legacy: {
+      awaiting_approval: { status: "open", approval: "pending" },
+      approved: { status: "open", approval: "approved" },
+      waiting: { status: "open" },
+      escalated: { status: "open" },
+      won: { status: "closed" },
+      settled: { status: "closed" },
+      lost: { status: "closed" },
+    },
     refundedField: "refunded",
     deadlineField: "dueDate",
-    winRate: true,
     hideStats: true,
     fields: [
       { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
@@ -186,13 +218,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     ],
     statuses: [
       { key: "open", label: "Aberta", tone: "warning", open: true },
-      { key: "awaiting_approval", label: "À espera de aprovação", tone: "warning", open: true },
-      { key: "approved", label: "Aprovado", tone: "neutral", open: true },
-      { key: "waiting", label: "À espera do cliente", tone: "neutral", open: true },
-      { key: "escalated", label: "Escalada", tone: "bad", open: true },
-      { key: "won", label: "Resolvida a favor", tone: "good", open: false, won: true },
-      { key: "settled", label: "Resolvida com compensação", tone: "neutral", open: false, lost: true },
-      { key: "lost", label: "Perdida", tone: "bad", open: false, lost: true },
+      { key: "closed", label: "Concluída", tone: "good", open: false },
     ],
   },
 };

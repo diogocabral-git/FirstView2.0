@@ -1,18 +1,17 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, MessageSquarePlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useMounted, useStore, useStoreTick } from "@/lib/store";
+import { useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
 import { addDays, dayShort, MONTHS_LONG, shiftMonth, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { daysInMonth, isoDate, sumDays } from "@/lib/profit-sheet";
-import { caseConfigs, logKey, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
+import { APPROVAL_STATES, approvalOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
 import { useUsername } from "@/lib/supabase/use-username";
 import { fmtMoney, fmtPct, parseNumber } from "@/components/profit-sheet/format";
-import { useAccess } from "@/lib/access";
 
 const toneClass: Record<Tone, string> = {
   neutral: "bg-sky-500/15 text-sky-300",
@@ -34,25 +33,40 @@ export function fmtCur(n: number, cur: string) {
 }
 export const curOf = (config: CaseConfig, r: Record<string, unknown> | null | undefined) =>
   (config.currencyField && r && typeof r[config.currencyField] === "string" && (r[config.currencyField] as string)) || "EUR";
-/** Estados que se podem escolher: só o dono pode marcar como aprovado e, com limite automático,
- *  "à espera de aprovação" nunca se escolhe à mão (só aparece quando o desconto o exige). */
-function statusOptions(config: CaseConfig, current: string, isOwner: boolean) {
-  const approved = config.approval?.approved;
-  const waiting = config.approvalThreshold ? config.approval?.waiting : undefined;
-  return config.statuses.filter((s) => s.key === current || ((isOwner || s.key !== approved) && s.key !== waiting));
-}
-/** Caso à espera de aprovação automática: o estado não se muda aqui, só nas Aprovações. */
-const lockedStatus = (config: CaseConfig, status: string) => !!config.approvalThreshold && status === config.approval?.waiting;
-
-/** Regra das aprovações: reembolso igual ou acima do limite (novo ou alterado) vai para aprovação. */
+/** Regra das aprovações: reembolso igual ou acima do limite (novo ou alterado) vai para aprovação;
+ *  se a % baixar para menos do limite, deixa de precisar de aprovação. */
 function applyThreshold(config: CaseConfig, rec: CaseRecord, prev: CaseRecord | null): string | null {
-  const t = config.approvalThreshold;
-  if (!t || !config.approval) return null;
+  const ap = config.approval;
+  if (!ap) return null;
   const pct = typeof rec.refundPct === "number" ? rec.refundPct : null;
-  if (pct === null || pct < t) return null;
   if (prev && prev.refundPct === rec.refundPct) return null;
-  rec.status = config.approval.waiting;
-  return `Enviado para aprovação: reembolso de ${fmtPercent(pct)} (igual ou acima de ${t}%)`;
+  if (pct === null || pct < ap.threshold) {
+    if (rec[ap.field]) {
+      rec[ap.field] = null;
+      return "Já não precisa de aprovação: reembolso abaixo de " + ap.threshold + "%";
+    }
+    return null;
+  }
+  rec[ap.field] = "pending";
+  return `Enviado para aprovação: reembolso de ${fmtPercent(pct)} (igual ou acima de ${ap.threshold}%)`;
+}
+
+/** Converte uma vez os casos guardados com estados antigos. */
+function useMigrate(config: CaseConfig, records: CaseRecord[]) {
+  useEffect(() => {
+    const next = migrateRecords(config, records);
+    if (next) writeStore(config.storageKey, next);
+  }, [config, records]);
+}
+
+function ApprovalBadge({ config, record, size = "xs" }: { config: CaseConfig; record: CaseRecord; size?: "xs" | "sm" }) {
+  const a = approvalOf(config, record);
+  if (!a) return <span className="text-muted-foreground/50">—</span>;
+  return (
+    <span className={cn("inline-block whitespace-nowrap rounded-md px-2 py-1 font-medium", size === "xs" ? "text-xs" : "text-sm", toneClass[APPROVAL_STATES[a].tone])}>
+      {APPROVAL_STATES[a].label}
+    </span>
+  );
 }
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -66,6 +80,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const [today] = useState(todayInLisbon);
   const tick = useStoreTick();
   const [records, setRecords] = useStore<CaseRecord[]>(config.storageKey, empty);
+  useMigrate(config, records);
   const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>("all");
   const [query, setQuery] = useState("");
@@ -74,8 +89,6 @@ function Inner({ config }: { config: CaseConfig }) {
   const openCase = (id: string) => router.push(`${caseHref(config)}#${encodeURIComponent(id)}`);
   const [, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
   const username = useUsername();
-  const access = useAccess();
-  const isOwner = access.role === "owner" || access.role === "demo";
   const amountLabel = config.amountLabel ?? "Valor";
 
   const addLog = (id: string, kind: CaseLogEntry["kind"], text: string) =>
@@ -125,7 +138,7 @@ function Inner({ config }: { config: CaseConfig }) {
 
   const visible = records
     .filter((r) => r.date.startsWith(prefix) || (statusFilter === "open" && statusOf(r.status).open))
-    .filter((r) => statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open : r.status === statusFilter))
+    .filter((r) => statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : r.status === statusFilter))
     .filter((r) => !query || Object.values(r).some((v) => String(v ?? "").toLowerCase().includes(query.toLowerCase())))
     .sort((a, b) => b.date.localeCompare(a.date));
 
@@ -216,7 +229,12 @@ function Inner({ config }: { config: CaseConfig }) {
         <div className="min-w-0 rounded-xl border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
             <div className="flex flex-wrap gap-1 text-sm">
-              {[{ key: "all", label: "Todos" }, { key: "open", label: "Em aberto" }, ...config.statuses.map((s) => ({ key: s.key, label: s.label }))].map((f) => (
+              {[
+                { key: "all", label: "Todos" },
+                ...(config.statuses.length > 2 ? [{ key: "open", label: "Em aberto" }] : []),
+                ...config.statuses.map((s) => ({ key: s.key, label: s.label })),
+                ...(config.approval ? [{ key: "ap:pending", label: "À espera de aprovação" }] : []),
+              ].map((f) => (
                 <button key={f.key} onClick={() => setStatusFilter(f.key)} className={cn("rounded-md px-2.5 py-1", statusFilter === f.key ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>
                   {f.label}
                 </button>
@@ -234,6 +252,7 @@ function Inner({ config }: { config: CaseConfig }) {
                   <th className="px-4 py-2.5 text-left font-medium">Data</th>
                   {tableFields.map((f) => <th key={f.key} className={cn("px-4 py-2.5 font-medium", isNum(f.type) ? "text-right" : "text-left")}>{f.label}</th>)}
                   <th className="px-4 py-2.5 text-right font-medium">{amountLabel}</th>
+                  {config.approval && <th className="px-4 py-2.5 text-left font-medium">Aprovação do reembolso</th>}
                   <th className="px-4 py-2.5 text-left font-medium">Estado</th>
                   <th />
                 </tr>
@@ -241,7 +260,7 @@ function Inner({ config }: { config: CaseConfig }) {
               <tbody>
                 {visible.length === 0 && (
                   <tr>
-                    <td colSpan={tableFields.length + 4} className="px-4 py-12 text-center text-muted-foreground">
+                    <td colSpan={tableFields.length + (config.approval ? 5 : 4)} className="px-4 py-12 text-center text-muted-foreground">
                       Ainda não há {config.item}s {statusFilter === "all" ? "neste mês" : "com este filtro"}.{" "}
                       <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar</button>
                     </td>
@@ -262,19 +281,16 @@ function Inner({ config }: { config: CaseConfig }) {
                         );
                       })}
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">{fmtCur(r.amount, curOf(config, r))}</td>
+                      {config.approval && <td className="px-4 py-2.5"><ApprovalBadge config={config} record={r} /></td>}
                       <td className="px-4 py-2.5">
-                        {lockedStatus(config, r.status) ? (
-                          <span className={cn("inline-block whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium", toneClass[st.tone])}>{st.label}</span>
-                        ) : (
                         <select
                           value={r.status}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) => changeStatus(r, e.target.value)}
                           className={cn("rounded-md border-0 px-2 py-1 text-xs font-medium outline-none", toneClass[st.tone])}
                         >
-                          {statusOptions(config, r.status, isOwner).map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
+                          {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
                         </select>
-                        )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                         <span className="inline-flex gap-1 sm:invisible sm:group-hover:visible">
@@ -358,10 +374,8 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
     setValues((p) => withRefund({ ...p, ...found }));
   };
   const groups = groupFields(config);
-  const access = useAccess();
-  const isOwner = access.role === "owner" || access.role === "demo";
   const pctNow = parseNumber(values.refundPct ?? "");
-  const goesToApproval = !!config.approvalThreshold && pctNow !== null && pctNow >= config.approvalThreshold;
+  const goesToApproval = !!config.approval && pctNow !== null && pctNow >= config.approval.threshold;
   const sym = SYMBOL[curOf(config, values)] ?? "€";
   const amount = parseNumber(config.amountFrom ? values[config.amountFrom] ?? "" : values.amount);
   const missing = config.fields.filter((f) => f.required && !values[f.key]?.trim());
@@ -393,8 +407,8 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
           <Field label={`${config.amountLabel ?? "Valor"} (€)`} required><input inputMode="decimal" value={values.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className={inputCls} /></Field>
         )}
         <Field label="Estado">
-          <select value={values.status} disabled={lockedStatus(config, initial?.status ?? "")} onChange={(e) => set("status", e.target.value)} className={cn(inputCls, "disabled:opacity-60")}>
-            {statusOptions(config, initial?.status ?? "", isOwner).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          <select value={values.status} onChange={(e) => set("status", e.target.value)} className={inputCls}>
+            {config.statuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
         </Field>
       </div>
@@ -477,8 +491,6 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   const st = statusOf(record.status);
   const groups = groupFields(config);
   const cur = curOf(config, record);
-  const access = useAccess();
-  const isOwner = access.role === "owner" || access.role === "demo";
   const show = (f: CaseConfig["fields"][number]) => {
     const v = record[f.key];
     if (v === null || v === undefined || v === "") return <span className="text-muted-foreground/50">—</span>;
@@ -506,13 +518,10 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {lockedStatus(config, record.status) ? (
-            <span className={cn("rounded-md px-2 py-1.5 text-sm font-medium", toneClass[st.tone])}>{st.label}</span>
-          ) : (
-            <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
-              {statusOptions(config, record.status, isOwner).map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
-            </select>
-          )}
+          {config.approval && <ApprovalBadge config={config} record={record} size="sm" />}
+          <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
+            {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
+          </select>
           <button onClick={onEdit} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"><Pencil className="size-4" /> Editar</button>
           <button aria-label="Apagar" onClick={onDelete} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
         </div>
@@ -582,6 +591,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
   const router = useRouter();
   const [today] = useState(todayInLisbon);
   const [records, setRecords] = useStore<CaseRecord[]>(config.storageKey, empty);
+  useMigrate(config, records);
   const [log, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
   const [editing, setEditing] = useState(false);
   const username = useUsername();
@@ -704,7 +714,6 @@ function parseMessage(text: string, config: CaseConfig): Record<string, string> 
   if (typ) out.type = typ;
   if (refundAsked && !partial && out.orderValue) out.refundPct = "100";
 
-  if (config.approval && !config.approvalThreshold && text.includes("?")) out.status = config.approval.waiting;
   if (has("notes")) out.notes = text.trim();
   return out;
 }
