@@ -305,7 +305,6 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
   const cfg = useCfg();
   const [v, setV] = useState({
     name: initial?.name ?? "",
-    url: initial?.url ?? "",
     niche: initial?.niche ?? "",
     country: initial?.country ?? "",
     notes: initial?.notes ?? "",
@@ -320,7 +319,6 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
           ...(initial ?? {}),
           id: initial?.id ?? `co${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
           name: v.name.trim(),
-          url: v.url.trim() || undefined,
           niche: v.niche.trim() || undefined,
           country: v.country.trim() || undefined,
           notes: v.notes.trim() || undefined,
@@ -332,7 +330,6 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
       <h3 className="font-semibold">{initial ? "Editar empresa" : cfg.newCompany}</h3>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome da empresa *</span><input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Ex.: Art Prestige LLC" className={inputCls} /></label>
-        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Site</span><input value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="empresa.com" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: roupa" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Mercado</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Estados Unidos" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4">
