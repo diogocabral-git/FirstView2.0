@@ -167,8 +167,6 @@ function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
   const following = stores.filter((s) => !s.archived);
   const stale = following.filter((s) => !s.lastChecked || s.lastChecked < staleDate(today)).length;
   const link = `/competitors/empresa#${c.id}`;
-  // Site da empresa; se não tiver, o da primeira loja.
-  const adsDomain = c.url ? domainOf(c.url) : following[0]?.url ? domainOf(following[0].url) : "";
   return (
     <div className="flex flex-col rounded-xl border border-border bg-card transition-colors hover:border-primary/50">
       <div className="flex items-start justify-between gap-3 border-b border-border p-4">
@@ -208,11 +206,7 @@ function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
           <Link href={link} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
             <StoreIcon className="size-3.5" /> Ver lojas
           </Link>
-          {adsDomain && (
-            <a href={googleAds(adsDomain)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
-              Anúncios no Google <ExternalLink className="size-3" />
-            </a>
-          )}
+          {c.id !== NO_COMPANY && <GoogleAdsCompanyButton c={c} />}
         </div>
       </div>
 
@@ -230,6 +224,49 @@ function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
   );
 }
 
+/** Anúncios da empresa no Google Ads Transparency, pelo nome do anunciante.
+ *  O Google não aceita o nome no endereço: se a empresa tiver o link da página de anunciante guardado
+ *  abre-o diretamente; senão abre a pesquisa em "Qualquer local" e copia o nome para colar. */
+function GoogleAdsCompanyButton({ c }: { c: Company }) {
+  const [copied, setCopied] = useState(false);
+  const cls = "flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted";
+  if (c.googleAdsUrl) {
+    return (
+      <a href={withAnywhere(c.googleAdsUrl)} target="_blank" rel="noreferrer" className={cls}>
+        Anúncios no Google <ExternalLink className="size-3" />
+      </a>
+    );
+  }
+  return (
+    <a
+      href="https://adstransparency.google.com/?region=anywhere"
+      target="_blank"
+      rel="noreferrer"
+      onClick={() => {
+        navigator.clipboard?.writeText(c.name).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 4000);
+        }, () => {});
+      }}
+      title={`Abre o Google Ads Transparency e copia "${c.name}" para colares na pesquisa`}
+      className={cls}
+    >
+      {copied ? `"${c.name}" copiado, cola na pesquisa` : "Anúncios no Google"} <ExternalLink className="size-3" />
+    </a>
+  );
+}
+
+/** Garante o filtro "Qualquer local" num link do Google Ads Transparency. */
+function withAnywhere(url: string) {
+  try {
+    const u = new URL(href(url));
+    u.searchParams.set("region", "anywhere");
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; onSave: (c: Company) => void; onCancel: () => void }) {
   const [v, setV] = useState({
     name: initial?.name ?? "",
@@ -237,6 +274,7 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
     niche: initial?.niche ?? "",
     country: initial?.country ?? "",
     notes: initial?.notes ?? "",
+    googleAdsUrl: initial?.googleAdsUrl ?? "",
   });
   return (
     <form
@@ -251,6 +289,7 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
           niche: v.niche.trim() || undefined,
           country: v.country.trim() || undefined,
           notes: v.notes.trim() || undefined,
+          googleAdsUrl: v.googleAdsUrl.trim() || undefined,
         });
       }}
       className="space-y-4 rounded-xl border border-border bg-card p-5"
@@ -261,6 +300,11 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Site</span><input value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="empresa.com" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: roupa" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Mercado</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Estados Unidos" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4">
+          <span className="text-muted-foreground">Página da empresa no Google Ads Transparency (opcional)</span>
+          <input value={v.googleAdsUrl} onChange={(e) => setV({ ...v, googleAdsUrl: e.target.value })} placeholder="https://adstransparency.google.com/advertiser/AR…" className={inputCls} />
+          <span className="text-xs text-muted-foreground">Pesquisa o nome da empresa no Google Ads Transparency, abre o anunciante e cola aqui o link. O botão passa a abrir diretamente os anúncios dela.</span>
+        </label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4"><span className="text-muted-foreground">Notas</span><textarea rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} placeholder="Como trabalham, que mercados, ofertas…" className={inputCls} /></label>
       </div>
       <div className="flex gap-2">
