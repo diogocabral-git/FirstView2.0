@@ -12,6 +12,7 @@ import { daysInMonth, isoDate, sumDays } from "@/lib/profit-sheet";
 import { caseConfigs, logKey, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
 import { useUsername } from "@/lib/supabase/use-username";
 import { fmtMoney, fmtPct, parseNumber } from "@/components/profit-sheet/format";
+import { useAccess } from "@/lib/access";
 
 const toneClass: Record<Tone, string> = {
   neutral: "bg-sky-500/15 text-sky-300",
@@ -23,6 +24,16 @@ const empty = (): CaseRecord[] => [];
 const emptyLog = (): CaseLog => ({});
 const isNum = (t: string) => t === "money" || t === "percent";
 const fmtPercent = (n: number) => `${n.toLocaleString("pt-PT", { maximumFractionDigits: 2 })}%`;
+const SYMBOL: Record<string, string> = { GBP: "£", EUR: "€", USD: "$" };
+function fmtCur(n: number, cur: string) {
+  try {
+    return new Intl.NumberFormat("pt-PT", { style: "currency", currency: cur || "EUR" }).format(n);
+  } catch {
+    return fmtMoney(n);
+  }
+}
+const curOf = (config: CaseConfig, r: Record<string, unknown> | null | undefined) =>
+  (config.currencyField && r && typeof r[config.currencyField] === "string" && (r[config.currencyField] as string)) || "EUR";
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function CaseTracker({ kind }: { kind: CaseConfig["kind"] }) {
@@ -97,6 +108,12 @@ function Inner({ config }: { config: CaseConfig }) {
     .sort((a, b) => b.date.localeCompare(a.date));
 
   const tableFields = config.fields.filter((f) => f.inTable);
+  const pageCur = (() => {
+    const counts = new Map<string, number>();
+    for (const r of monthRecords.length ? monthRecords : records) counts.set(curOf(config, r), (counts.get(curOf(config, r)) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "EUR";
+  })();
+  const money = (n: number) => fmtCur(n, pageCur);
   const showReasons = !config.hideStats && reasons.length > 0;
 
   return (
@@ -120,21 +137,21 @@ function Inner({ config }: { config: CaseConfig }) {
 
       {!config.hideStats && (
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label={`${amountLabel} este mês`} value={fmtMoney(monthAmount)} sub={`${monthRecords.length} ${config.item}${monthRecords.length === 1 ? "" : "s"}${fees ? ` · ${fmtMoney(fees)} em taxas` : ""}${refunded ? ` · ${fmtMoney(refunded)} reembolsado` : ""}`} />
+        <Stat label={`${amountLabel} este mês`} value={money(monthAmount)} sub={`${monthRecords.length} ${config.item}${monthRecords.length === 1 ? "" : "s"}${fees ? ` · ${money(fees)} em taxas` : ""}${refunded ? ` · ${money(refunded)} reembolsado` : ""}`} />
         {config.rateLabel ? (
           <Stat label={config.rateLabel} value={gross ? fmtPct((monthAmount / gross) * 100) : "—"} sub={gross ? `sobre ${fmtMoney(gross)} de receita bruta` : "precisa da receita da Profit Sheet"} />
         ) : (
-          <Stat label="Abertas" value={String(openRecords.length)} sub={`${fmtMoney(openAmount)} em jogo`} />
+          <Stat label="Abertas" value={String(openRecords.length)} sub={`${money(openAmount)} em jogo`} />
         )}
         {config.rateLabel ? (
-          <Stat label="Em aberto" value={String(openRecords.length)} sub={`${fmtMoney(openAmount)} em jogo`} />
+          <Stat label="Em aberto" value={String(openRecords.length)} sub={`${money(openAmount)} em jogo`} />
         ) : (
           <Stat label="Prazos a terminar" value={String(dueSoon.length)} sub="nos próximos 3 dias" tone={dueSoon.length ? "warning" : undefined} />
         )}
         {config.winRate ? (
           <Stat label="Taxa de vitória" value={decided.length ? fmtPct((wins / decided.length) * 100) : "—"} sub={`${wins} ganhos de ${decided.length} decididos`} />
         ) : (
-          <Stat label="Motivo principal" value={reasons[0]?.label ?? "—"} sub={reasons[0] ? `${reasons[0].count} · ${fmtMoney(reasons[0].amount)}` : "sem registos este mês"} />
+          <Stat label="Motivo principal" value={reasons[0]?.label ?? "—"} sub={reasons[0] ? `${reasons[0].count} · ${money(reasons[0].amount)}` : "sem registos este mês"} />
         )}
       </section>
       )}
@@ -213,14 +230,14 @@ function Inner({ config }: { config: CaseConfig }) {
                       <td className="whitespace-nowrap px-4 py-2.5">{dayShort(r.date)}</td>
                       {tableFields.map((f) => {
                         const v = r[f.key];
-                        const overdue = f.key === config.deadlineField && st.open && typeof v === "string" && v && v < today;
+                        const overdue = (f.key === config.deadlineField && st.open && typeof v === "string" && v && v < today) || (f.key === "threat" && v === "Sim");
                         return (
                           <td key={f.key} className={cn("px-4 py-2.5", isNum(f.type) && "text-right tabular-nums", overdue && "text-red-400")}>
-                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : f.type === "money" ? fmtMoney(Number(v)) : f.type === "percent" ? fmtPercent(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
+                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : f.type === "money" ? fmtCur(Number(v), curOf(config, r)) : f.type === "percent" ? fmtPercent(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
                           </td>
                         );
                       })}
-                      <td className="px-4 py-2.5 text-right font-medium tabular-nums">{fmtMoney(r.amount)}</td>
+                      <td className="px-4 py-2.5 text-right font-medium tabular-nums">{fmtCur(r.amount, curOf(config, r))}</td>
                       <td className="px-4 py-2.5">
                         <select
                           value={r.status}
@@ -257,7 +274,7 @@ function Inner({ config }: { config: CaseConfig }) {
                 <li key={r.label}>
                   <div className="flex justify-between">
                     <span>{r.label}</span>
-                    <span className="tabular-nums text-muted-foreground">{r.count} · {fmtMoney(r.amount)}</span>
+                    <span className="tabular-nums text-muted-foreground">{r.count} · {money(r.amount)}</span>
                   </div>
                   <div className="mt-1 h-1.5 rounded-full bg-muted">
                     <div className="h-full rounded-full bg-primary" style={{ width: `${monthAmount ? (r.amount / monthAmount) * 100 : 0}%` }} />
@@ -295,19 +312,32 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
     const base: Record<string, string> = { date: initial?.date ?? today, amount: initial ? String(initial.amount).replace(".", ",") : "", status: initial?.status ?? config.statuses[0].key };
     for (const f of config.fields) {
       const v = initial?.[f.key];
-      base[f.key] = v === null || v === undefined ? "" : isNum(f.type) ? String(v).replace(".", ",") : String(v);
+      base[f.key] = v === null || v === undefined ? (initial ? "" : f.default ?? "") : isNum(f.type) ? String(v).replace(".", ",") : String(v);
     }
     return base;
   });
-  const set = (k: string, v: string) => setValues((p) => ({ ...p, [k]: v }));
+  const withRefund = (p: Record<string, string>) => {
+    const base = parseNumber(p.orderValue ?? "");
+    const pct = parseNumber(p.refundPct ?? "");
+    if (!config.refundedField || base === null || pct === null) return p;
+    return { ...p, [config.refundedField]: ((base * pct) / 100).toFixed(2).replace(".", ",") };
+  };
+  const set = (k: string, v: string) =>
+    setValues((p) => (k === "orderValue" || k === "refundPct" ? withRefund({ ...p, [k]: v }) : { ...p, [k]: v }));
+  const [paste, setPaste] = useState("");
+  const fillFromMessage = () => {
+    const found = parseMessage(paste, config);
+    setValues((p) => withRefund({ ...p, ...found }));
+  };
   const groups = groupFields(config);
-  const amount = parseNumber(values.amount);
+  const sym = SYMBOL[curOf(config, values)] ?? "€";
+  const amount = parseNumber(config.amountFrom ? values[config.amountFrom] ?? "" : values.amount);
   const missing = config.fields.filter((f) => f.required && !values[f.key]?.trim());
   const valid = amount !== null && amount > 0 && values.date && missing.length === 0;
 
   function save() {
     if (!valid) return;
-    const rec: CaseRecord = { id: initial?.id ?? uid(), date: values.date, amount: amount!, status: values.status };
+    const rec: CaseRecord = { ...(initial ?? {}), id: initial?.id ?? uid(), date: values.date, amount: amount!, status: values.status };
     for (const f of config.fields) {
       const raw = values[f.key]?.trim() ?? "";
       rec[f.key] = raw === "" ? null : isNum(f.type) ? parseNumber(raw) : raw;
@@ -318,9 +348,18 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
   return (
     <form onSubmit={(e) => { e.preventDefault(); save(); }} className="space-y-4 rounded-xl border border-border bg-card p-5">
       <h3 className="font-semibold">{initial ? `Editar ${config.item}` : config.newLabel}</h3>
+      {!initial && config.amountFrom && (
+        <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
+          <p className="text-sm text-muted-foreground">Cola aqui a mensagem do caso (como enviarias no WhatsApp) e carrega em Preencher. Os campos que a plataforma reconhecer ficam preenchidos; confirma o resto.</p>
+          <textarea rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={"#GRACEWINDSOR1309\nOriginal order value: £50.92\nPartial refund (55%): £28.01"} className={inputCls} />
+          <button type="button" disabled={!paste.trim()} onClick={fillFromMessage} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50">Preencher a partir da mensagem</button>
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Data" required><input type="date" value={values.date} onChange={(e) => set("date", e.target.value)} className={inputCls} /></Field>
-        <Field label={`${config.amountLabel ?? "Valor"} (€)`} required><input inputMode="decimal" value={values.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className={inputCls} /></Field>
+        {!config.amountFrom && (
+          <Field label={`${config.amountLabel ?? "Valor"} (€)`} required><input inputMode="decimal" value={values.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className={inputCls} /></Field>
+        )}
         <Field label="Estado">
           <select value={values.status} onChange={(e) => set("status", e.target.value)} className={inputCls}>
             {config.statuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
@@ -332,7 +371,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
           {g.name && <legend className="pr-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.name}</legend>}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {g.fields.map((f) => (
-          <Field key={f.key} label={f.label} required={f.required} wide={f.type === "textarea"}>
+          <Field key={f.key} label={f.type === "money" && config.currencyField ? `${f.label} (${sym})` : f.label} required={f.required} wide={f.type === "textarea"}>
             {f.type === "select" ? (
               <select value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} className={inputCls}>
                 <option value="">Escolher…</option>
@@ -358,7 +397,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
       <div className="flex items-center gap-2">
         <button disabled={!valid} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
         <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
-        {!valid && <span className="text-xs text-muted-foreground">Preenche data, {(config.amountLabel ?? "valor").toLowerCase()}{missing.length ? ` e ${missing.map((m) => m.label.toLowerCase()).join(", ")}` : ""}.</span>}
+        {!valid && <span className="text-xs text-muted-foreground">Preenche {config.amountFrom ? "data" : `data, ${(config.amountLabel ?? "valor").toLowerCase()}`}{missing.length ? ` e ${missing.map((m) => m.label.toLowerCase()).join(", ")}` : ""}.</span>}
       </div>
     </form>
   );
@@ -400,13 +439,22 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   const [note, setNote] = useState("");
   const st = statusOf(record.status);
   const groups = groupFields(config);
+  const cur = curOf(config, record);
+  const access = useAccess();
+  const isOwner = access.role === "owner" || access.role === "demo";
+  const ap = config.approval;
+  const proposal = [
+    record.resolution ?? record.type,
+    typeof record.refundPct === "number" ? fmtPercent(record.refundPct) : null,
+    config.refundedField && typeof record[config.refundedField] === "number" ? fmtCur(Number(record[config.refundedField]), cur) : null,
+  ].filter(Boolean).join(" · ");
   const show = (f: CaseConfig["fields"][number]) => {
     const v = record[f.key];
     if (v === null || v === undefined || v === "") return <span className="text-muted-foreground/50">—</span>;
-    if (f.type === "money") return fmtMoney(Number(v));
+    if (f.type === "money") return fmtCur(Number(v), cur);
     if (f.type === "percent") {
       const base = Number(record.orderValue);
-      return <>{fmtPercent(Number(v))}{base > 0 && <span className="text-muted-foreground"> · {fmtMoney((base * Number(v)) / 100)} da encomenda</span>}</>;
+      return <>{fmtPercent(Number(v))}{base > 0 && <span className="text-muted-foreground"> · {fmtCur((base * Number(v)) / 100, cur)} da encomenda</span>}</>;
     }
     if (f.type === "date") return dayShort(String(v));
     if (f.type === "url") return <a href={String(v)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Abrir <ExternalLink className="size-3" /></a>;
@@ -422,7 +470,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
           <p className="text-xs uppercase tracking-wide text-muted-foreground">{config.item} · {dayShort(record.date)}</p>
           <h3 className="mt-0.5 text-lg font-semibold">{String(record.order ?? "")} {record.customer ? <span className="font-normal text-muted-foreground">· {String(record.customer)}</span> : null}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            {config.amountLabel ?? "Valor"}: <span className="font-medium text-foreground">{fmtMoney(record.amount)}</span>
+            {config.amountLabel ?? "Valor"}: <span className="font-medium text-foreground">{fmtCur(record.amount, cur)}</span>
             {record.createdBy ? <> · registado por <span className="text-foreground">{String(record.createdBy)}</span></> : null}
           </p>
         </div>
@@ -434,6 +482,22 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
           <button aria-label="Apagar" onClick={onDelete} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
         </div>
       </div>
+      {ap && record.status === ap.waiting && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-4">
+          <div className="text-sm">
+            <p className="font-medium text-amber-300">Pedido de aprovação</p>
+            <p className="text-muted-foreground">{proposal ? `Proposta: ${proposal}` : "Vê a proposta nas notas e no histórico."}</p>
+          </div>
+          {isOwner ? (
+            <div className="flex gap-2">
+              <button onClick={() => onStatus(ap.approved)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500">Aprovar</button>
+              <button onClick={() => onStatus(ap.rejected)} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted">Recusar</button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">À espera da resposta do dono.</p>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
         <div className="min-w-0 space-y-5">
           {groups.map((g) => (
@@ -566,4 +630,60 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
       )}
     </div>
   );
+}
+
+/** Lê uma mensagem como as do WhatsApp (#ENCOMENDA, £valor, 55%…) e devolve os campos reconhecidos. */
+function parseMessage(text: string, config: CaseConfig): Record<string, string> {
+  const out: Record<string, string> = {};
+  const has = (key: string) => config.fields.some((f) => f.key === key);
+  const option = (key: string, wanted: string[]) => {
+    const f = config.fields.find((x) => x.key === key);
+    return f?.options?.find((o) => wanted.includes(o));
+  };
+  const num = (raw: string) => {
+    const n = parseNumber(raw);
+    return n === null ? "" : String(n).replace(".", ",");
+  };
+
+  const order = text.match(/#\s*([A-Za-z0-9-]+)/);
+  if (order) out.order = `#${order[1].toUpperCase()}`;
+
+  if (has("currency")) {
+    if (text.includes("£")) out.currency = "GBP";
+    else if (text.includes("€")) out.currency = "EUR";
+    else if (text.includes("$")) out.currency = "USD";
+  }
+
+  const amount = "[£€$]?\\s*(\\d+(?:[.,]\\d{1,2})?)";
+  const total = text.match(new RegExp(`(?:order value|valor total(?: da compra)?|valor da encomenda|total)[^\\d\\n]*${amount}`, "i"));
+  const firstMoney = text.match(/[£€$]\s*(\d+(?:[.,]\d{1,2})?)/);
+  if (total) out.orderValue = num(total[1]);
+  else if (firstMoney) out.orderValue = num(firstMoney[1]);
+
+  const pcts = [...text.matchAll(/(\d{1,3}(?:[.,]\d+)?)\s*%/g)];
+  if (pcts.length) out.refundPct = num(pcts[pcts.length - 1][1]);
+
+  const lower = text.toLowerCase();
+  if (has("threat") && /amea|bank|banco|chargeback|disputa no paypal/.test(lower)) out.threat = "Sim";
+
+  const reason =
+    /entrega|delivery|atraso|late|tempo/.test(lower) ? ["Atraso na entrega"] :
+    /qualidade|quality|defeit|danific|partid|broken|damaged/.test(lower) ? ["Defeito / danificado"] :
+    /não recebi|nao recebi|not received|never arrived|não chegou/.test(lower) ? ["Item não recebido", "Não recebido"] :
+    /tamanho|size/.test(lower) ? ["Tamanho errado"] :
+    /descri/.test(lower) ? ["Não corresponde à descrição"] : [];
+  const r = option("reason", reason);
+  if (r) out.reason = r;
+
+  const partial = pcts.length > 0 && Number(out.refundPct?.replace(",", ".")) < 100;
+  const refundAsked = /refund|reembols/.test(lower);
+  const res = option("resolution", partial ? ["Reembolso parcial"] : refundAsked ? ["Reembolso total"] : []);
+  if (res) out.resolution = res;
+  const typ = option("type", partial ? ["Parcial"] : refundAsked ? ["Total"] : []);
+  if (typ) out.type = typ;
+  if (refundAsked && !partial && out.orderValue) out.refundPct = "100";
+
+  if (config.approval && text.includes("?")) out.status = config.approval.waiting;
+  if (has("notes")) out.notes = text.trim();
+  return out;
 }
