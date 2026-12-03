@@ -13,9 +13,16 @@ type Collection = { id: string; name: string; productIds: string[] };
 
 const COLLECTIONS_KEY = "fv.v2.feed.collections";
 const COGS_KEY = "fv.v2.feed.cogs";
+const COSTS_KEY = "fv.v2.feed.costs";
+const VAT_KEY = "fv.v2.feed.vat";
 const ALL_PRODUCTS = "__all";
 const noCollections = (): Collection[] => [];
 const noCogs = (): Record<string, number> => ({});
+type ExtraCosts = { shipping?: number; fees?: number; other?: number };
+const noCosts = (): Record<string, ExtraCosts> => ({});
+type Vat = { price: number; costs: number };
+const noVat = (): Vat => ({ price: 0, costs: 0 });
+const VAT_RATES = [0, 25, 24, 23, 21, 20, 19, 10, 9, 7, 6];
 
 /** Um produto da loja (as variantes da Shopify juntas pelo handle). */
 type Item = { key: string; title: string; image: string; price: number | null; variants: number };
@@ -36,18 +43,34 @@ function groupProducts(products: FeedProduct[]): Item[] {
   return [...map.values()].sort((a, b) => a.title.localeCompare(b.title, "pt"));
 }
 
-/** Breakeven ROAS: o ROAS mínimo para não perder dinheiro = preço ÷ (preço − custo). */
-export function breakevenRoas(price: number | null, cogs: number | undefined) {
+/** Breakeven ROAS (como em breakevenroascalculator.com):
+ *  receita sem IVA ÷ (receita sem IVA − custos totais sem IVA).
+ *  Custos = COG + envio + taxas de transação + outros. */
+export function breakevenRoas(price: number | null, cogs: number | undefined, extra: ExtraCosts, vat: Vat) {
   if (price === null || cogs === undefined || price <= 0) return null;
-  if (cogs >= price) return Infinity;
-  return price / (price - cogs);
+  const revenue = price / (1 + vat.price / 100);
+  const costs = (cogs + (extra.shipping ?? 0) + (extra.fees ?? 0) + (extra.other ?? 0)) / (1 + vat.costs / 100);
+  if (costs >= revenue) return Infinity;
+  return revenue / (revenue - costs);
 }
+
+/** Abaixo de 1,6 verde · 1,6 a 1,7 amarelo · acima de 1,7 vermelho. */
+const berTone = (v: number) => (v < 1.6 ? "text-emerald-400" : v <= 1.7 ? "text-amber-400" : "text-red-400");
 
 const fmtBer = (v: number) => v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function Collections({ products, onImport }: { products: FeedProduct[]; onImport: () => void }) {
   const [collections, setCollections] = useStore<Collection[]>(COLLECTIONS_KEY, noCollections);
   const [cogs, setCogs] = useStore<Record<string, number>>(COGS_KEY, noCogs);
+  const [costs, setCosts] = useStore<Record<string, ExtraCosts>>(COSTS_KEY, noCosts);
+  const [vat, setVat] = useStore<Vat>(VAT_KEY, noVat);
+  const setExtra = (key: string, field: keyof ExtraCosts, v: number | null) =>
+    setCosts((prev) => {
+      const cur = { ...(prev[key] ?? {}) };
+      if (v === null) delete cur[field];
+      else cur[field] = v;
+      return { ...prev, [key]: cur };
+    });
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Collection | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -119,27 +142,39 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
 
         {form}
 
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card px-4 py-3 text-sm">
+          <VatSelect label="IVA incluído no preço" value={vat.price} onChange={(v) => setVat({ ...vat, price: v })} />
+          <VatSelect label="IVA incluído nos custos" value={vat.costs} onChange={(v) => setVat({ ...vat, costs: v })} />
+          <span className="text-xs text-muted-foreground">Para não contar com o IVA, deixa os dois em &quot;Sem IVA&quot;.</span>
+        </div>
+
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
-          <table className="w-full min-w-[620px] text-sm">
+          <table className="w-full min-w-[1000px] text-sm">
             <thead className="text-muted-foreground">
               <tr className="border-b border-border">
                 <th className="px-4 py-2.5 text-left font-medium">Produto</th>
-                <th className="px-4 py-2.5 text-right font-medium">Preço</th>
-                <th className="w-44 px-4 py-2.5 text-left font-medium">Custo do COG</th>
-                <th className="px-4 py-2.5 text-right font-medium" title="Breakeven ROAS: preço ÷ (preço − custo)">BER</th>
+                <th className="px-3 py-2.5 text-right font-medium">Preço</th>
+                <th className="w-32 px-2 py-2.5 text-left font-medium">Custo do COG</th>
+                <th className="w-28 px-2 py-2.5 text-left font-medium">Envio</th>
+                <th className="w-28 px-2 py-2.5 text-left font-medium">Taxas</th>
+                <th className="w-28 px-2 py-2.5 text-left font-medium">Outros</th>
+                <th className="px-3 py-2.5 text-right font-medium">Custo total</th>
+                <th className="px-4 py-2.5 text-right font-medium" title="Breakeven ROAS: receita ÷ (receita − custos totais), sem IVA">BER</th>
               </tr>
             </thead>
             <tbody>
               {list.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="px-4 py-12 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
                     {real ? <>Esta coleção ainda não tem produtos. <button onClick={() => setEditing(open as Collection)} className="text-primary hover:underline">Escolher produtos</button></> : "Ainda não há produtos nesta loja."}
                   </td>
                 </tr>
               )}
               {list.map((i) => {
                 const cost = cogs[i.key];
-                const ber = breakevenRoas(i.price, cost);
+                const extra = costs[i.key] ?? {};
+                const ber = breakevenRoas(i.price, cost, extra, vat);
+                const total = cost === undefined ? null : cost + (extra.shipping ?? 0) + (extra.fees ?? 0) + (extra.other ?? 0);
                 return (
                   <tr key={i.key} className="border-b border-border align-top last:border-0">
                     <td className="px-4 py-3">
@@ -156,9 +191,11 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">{i.price === null ? "—" : fmtMoney(i.price)}</td>
-                    <td className="px-4 py-3">
-                      <CogsInput
+                    <td className="px-3 py-3 text-right tabular-nums">{i.price === null ? "—" : fmtMoney(i.price)}</td>
+                    <td className="px-2 py-3">
+                      <MoneyInput
+                        required
+                        label="Custo do COG"
                         value={cost}
                         onChange={(v) =>
                           setCogs((prev) => {
@@ -171,8 +208,12 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
                       />
                       {cost === undefined && <p className="mt-1 text-xs text-red-400">Preenche o Custo do COG</p>}
                     </td>
+                    <td className="px-2 py-3"><MoneyInput label="Envio" value={extra.shipping} onChange={(v) => setExtra(i.key, "shipping", v)} /></td>
+                    <td className="px-2 py-3"><MoneyInput label="Taxas de transação" value={extra.fees} onChange={(v) => setExtra(i.key, "fees", v)} /></td>
+                    <td className="px-2 py-3"><MoneyInput label="Outros custos" value={extra.other} onChange={(v) => setExtra(i.key, "other", v)} /></td>
+                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{total === null ? "" : fmtMoney(total)}</td>
                     <td className="px-4 py-3 text-right font-medium tabular-nums">
-                      {ber === null ? "" : ber === Infinity ? <span className="text-red-400">Sem margem</span> : fmtBer(ber)}
+                      {ber === null ? "" : ber === Infinity ? <span className="text-red-400">Sem margem</span> : <span className={berTone(ber)}>{fmtBer(ber)}</span>}
                     </td>
                   </tr>
                 );
@@ -180,7 +221,10 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-muted-foreground">BER (breakeven ROAS) = preço ÷ (preço − Custo do COG). Abaixo deste ROAS o produto dá prejuízo nos anúncios.</p>
+        <p className="text-xs text-muted-foreground">
+          BER (breakeven ROAS) = receita ÷ (receita − custos totais), com o IVA retirado conforme escolhido acima. Custos totais = COG + envio + taxas + outros.
+          Abaixo deste ROAS o produto dá prejuízo nos anúncios.
+        </p>
       </div>
     );
   }
@@ -234,11 +278,23 @@ function CollectionCard({ name, count, missing, muted, onClick }: { name: string
   );
 }
 
-function CogsInput({ value, onChange }: { value: number | undefined; onChange: (v: number | null) => void }) {
+function VatSelect({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <label className="flex items-center gap-2">
+      <span className="text-muted-foreground">{label}</span>
+      <select value={value} onChange={(e) => onChange(Number(e.target.value))} className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary">
+        {VAT_RATES.map((r) => <option key={r} value={r} className="bg-card">{r === 0 ? "Sem IVA" : `${r}%`}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function MoneyInput({ value, onChange, required, label }: { value: number | undefined; onChange: (v: number | null) => void; required?: boolean; label: string }) {
   const [text, setText] = useState(value === undefined ? "" : String(value).replace(".", ","));
   return (
     <div className="relative">
       <input
+        aria-label={label}
         inputMode="decimal"
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -249,11 +305,11 @@ function CogsInput({ value, onChange }: { value: number | undefined; onChange: (
         }}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         className={cn(
-          "w-full rounded-lg border bg-background py-1.5 pl-3 pr-7 text-right text-sm tabular-nums outline-none focus:border-primary",
-          value === undefined ? "border-red-500/50" : "border-border",
+          "w-full rounded-lg border bg-background py-1.5 pl-2.5 pr-6 text-right text-sm tabular-nums outline-none focus:border-primary",
+          required && value === undefined ? "border-red-500/50" : "border-border",
         )}
       />
-      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">€</span>
+      <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">€</span>
     </div>
   );
 }
