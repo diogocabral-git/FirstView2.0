@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Check, ChevronDown, Layers, Pencil, Plus, Store as StoreIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ACTIVE_STORE_KEY, ALL_STORES, setActiveStore, STORES_KEY, useMounted, useStore, type Store } from "@/lib/store";
@@ -8,9 +9,15 @@ import { ACTIVE_STORE_KEY, ALL_STORES, setActiveStore, STORES_KEY, useMounted, u
 const storesFallback = (): Store[] => [{ id: "main", name: "A minha loja" }];
 const activeFallback = () => "main";
 
+/** Páginas com dados comuns a todas as lojas: aí o seletor não aparece. */
+const SHARED_PAGES = ["/competitors", "/tasks"];
+const isSharedPage = (path: string) => SHARED_PAGES.some((p) => path === p || path.startsWith(`${p}/`));
+
 /** Seletor de loja: escolher a loja ativa, adicionar e mudar o nome. */
 export function StoreSwitcher() {
   const mounted = useMounted();
+  const pathname = usePathname();
+  if (isSharedPage(pathname)) return null;
   if (!mounted) return <div className="h-8 w-44 rounded-lg border border-border bg-card" />;
   return <Switcher />;
 }
@@ -126,7 +133,8 @@ function Switcher() {
 export function AllStoresNotice() {
   const mounted = useMounted();
   const [active] = useStore<string>(ACTIVE_STORE_KEY, activeFallback);
-  if (!mounted || active !== ALL_STORES) return null;
+  const pathname = usePathname();
+  if (!mounted || active !== ALL_STORES || isSharedPage(pathname)) return null;
   return (
     <span className="truncate rounded-md bg-amber-500/15 px-2.5 py-1 text-xs text-amber-300">
       <span className="md:hidden">Só leitura</span>
