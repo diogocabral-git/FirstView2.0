@@ -471,12 +471,6 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   const cur = curOf(config, record);
   const access = useAccess();
   const isOwner = access.role === "owner" || access.role === "demo";
-  const ap = config.approval;
-  const proposal = [
-    record.resolution ?? record.type,
-    typeof record.refundPct === "number" ? fmtPercent(record.refundPct) : null,
-    config.refundedField && typeof record[config.refundedField] === "number" ? fmtCur(Number(record[config.refundedField]), cur) : null,
-  ].filter(Boolean).join(" · ");
   const show = (f: CaseConfig["fields"][number]) => {
     const v = record[f.key];
     if (v === null || v === undefined || v === "") return <span className="text-muted-foreground/50">—</span>;
@@ -511,22 +505,6 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
           <button aria-label="Apagar" onClick={onDelete} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
         </div>
       </div>
-      {ap && record.status === ap.waiting && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-4">
-          <div className="text-sm">
-            <p className="font-medium text-amber-300">Pedido de aprovação</p>
-            <p className="text-muted-foreground">{proposal ? `Proposta: ${proposal}` : "Vê a proposta nas notas e no histórico."}</p>
-          </div>
-          {isOwner ? (
-            <div className="flex gap-2">
-              <button onClick={() => onStatus(ap.approved)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500">Aprovar</button>
-              <button onClick={() => onStatus(ap.rejected)} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted">Recusar</button>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">À espera da resposta do dono.</p>
-          )}
-        </div>
-      )}
       <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
         <div className="min-w-0 space-y-5">
           {groups.map((g) => (
