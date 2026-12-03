@@ -46,8 +46,9 @@ export type CaseConfig = {
   approval?: { field: string; threshold: number };
   /** Estados antigos convertidos para o modelo atual (estado + aprovação). */
   legacy?: Record<string, { status: string; approval?: ApprovalState; set?: Record<string, string> }>;
-  /** Campo com o resultado do caso (Ganha / Perdida), usado no win vs loss. */
-  outcomeField?: string;
+  /** Resultado automático ao concluir: reembolso igual ou acima de `lostAtPct`% conta como perdida,
+   *  abaixo conta como ganha. Usado nos filtros e no win vs loss. */
+  outcome?: { lostAtPct: number };
   /** Resumo de resultados (sempre acumulado): win vs loss, nº de casos e valor salvo. */
   outcomeStats?: boolean;
   /** Sem o separador "Todos": a lista abre nos casos em aberto. */
@@ -70,6 +71,21 @@ export const APPROVAL_STATES: Record<ApprovalState, { label: string; tone: Tone 
   approved: { label: "Aprovado", tone: "good" },
   rejected: { label: "Recusado", tone: "bad" },
 };
+export type Outcome = "Ganha" | "Perdida";
+/** % do reembolso: a % oferecida ou, sem ela, o valor reembolsado sobre o valor da encomenda. */
+export function refundPctOf(config: CaseConfig, r: CaseRecord) {
+  if (typeof r.refundPct === "number") return r.refundPct;
+  const refunded = config.refundedField ? Number(r[config.refundedField]) || 0 : 0;
+  return r.amount > 0 ? (refunded / r.amount) * 100 : 0;
+}
+/** Resultado de um caso concluído (null enquanto está em aberto). */
+export function outcomeOf(config: CaseConfig, r: CaseRecord): Outcome | null {
+  if (!config.outcome) return null;
+  const st = config.statuses.find((s) => s.key === r.status);
+  if (!st || st.open) return null;
+  return refundPctOf(config, r) >= config.outcome.lostAtPct ? "Perdida" : "Ganha";
+}
+
 export const approvalOf = (config: CaseConfig, r: CaseRecord): ApprovalState | null => {
   if (!config.approval) return null;
   const v = r[config.approval.field];
@@ -203,7 +219,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     deadlineField: "dueDate",
     hideStats: true,
     outcomeStats: true,
-    outcomeField: "outcome",
+    outcome: { lostAtPct: 70 },
     noAllFilter: true,
     fields: [
       { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
@@ -223,7 +239,6 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       { key: "dueDate", label: "Prazo de resposta", type: "date", inTable: true, group: CASE },
       { key: "tracking", label: "Tracking da encomenda", type: "text", placeholder: "Nº ou link", group: CASE },
       { key: "link", label: "Link do caso", type: "url", placeholder: "PayPal, Shopify, email…", group: CASE },
-      { key: "outcome", label: "Resultado", type: "select", options: ["Ganha", "Perdida"], group: RESOLUTION },
       { key: "resolution", label: "Solução", type: "select", options: ["Reembolso total", "Reembolso parcial", "Reenvio", "Troca", "Cupão", "Sem compensação"], group: RESOLUTION },
       { key: "refundPct", label: "% de reembolso oferecida", type: "percent", inTable: true, placeholder: "Ex.: 30", group: RESOLUTION },
       { key: "refunded", label: "Valor reembolsado", type: "money", placeholder: "0,00", group: RESOLUTION },

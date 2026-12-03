@@ -9,7 +9,7 @@ import { useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
 import { addDays, dayShort, MONTHS_LONG, shiftMonth, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { daysInMonth, isoDate, sumDays } from "@/lib/profit-sheet";
-import { APPROVAL_STATES, approvalOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
+import { APPROVAL_STATES, approvalOf, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
 import { useUsername } from "@/lib/supabase/use-username";
 import { fmtMoney, fmtPct, parseNumber } from "@/components/profit-sheet/format";
 
@@ -81,6 +81,13 @@ function matchesSearch(r: CaseRecord, query: string) {
   const qd = q.replace(/\./g, "/");
   return dates.some((x) => x === qd || x.startsWith(qd + "/") || (qd.length >= 5 && x.startsWith(qd)));
 }
+/** Texto do histórico ao concluir: o resultado e porquê. */
+function outcomeNote(config: CaseConfig, r: CaseRecord) {
+  const o = outcomeOf(config, r);
+  if (!o || !config.outcome) return "";
+  const pct = refundPctOf(config, r);
+  return ` · Resultado: ${o} (reembolso de ${fmtPercent(Math.round(pct * 100) / 100)}, ${o === "Perdida" ? "igual ou acima" : "abaixo"} de ${config.outcome.lostAtPct}%)`;
+}
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function CaseTracker({ kind }: { kind: CaseConfig["kind"] }) {
@@ -109,7 +116,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const changeStatus = (r: CaseRecord, next: string) => {
     if (next === r.status) return;
     setRecords((prev) => prev.map((p) => (p.id === r.id ? { ...p, status: next } : p)));
-    addLog(r.id, "status", `Estado: ${statusOf(r.status).label} → ${statusOf(next).label}`);
+    addLog(r.id, "status", `Estado: ${statusOf(r.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...r, status: next })}`);
   };
 
   const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
@@ -143,7 +150,7 @@ function Inner({ config }: { config: CaseConfig }) {
 
   const visible = records
     .filter((r) => query.trim() !== "" || r.date.startsWith(prefix) || (statusFilter === "open" && statusOf(r.status).open))
-    .filter((r) => query.trim() !== "" || statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : r.status === statusFilter))
+    .filter((r) => query.trim() !== "" || statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : statusFilter.startsWith("out:") ? outcomeOf(config, r) === statusFilter.slice(4) : r.status === statusFilter))
     .filter((r) => matchesSearch(r, query))
     .sort((a, b) => b.date.localeCompare(a.date));
 
@@ -176,18 +183,21 @@ function Inner({ config }: { config: CaseConfig }) {
       </div>
 
       {config.outcomeStats && (() => {
-        const of = config.outcomeField;
-        const won = records.filter((r) => (of ? r[of] === "Ganha" : statusOf(r.status).won));
-        const lost = records.filter((r) => (of ? r[of] === "Perdida" : statusOf(r.status).lost));
+        const won = records.filter((r) => (config.outcome ? outcomeOf(config, r) === "Ganha" : statusOf(r.status).won));
+        const lost = records.filter((r) => (config.outcome ? outcomeOf(config, r) === "Perdida" : statusOf(r.status).lost));
         const decided = won.length + lost.length;
         const allCur = (() => {
           const counts = new Map<string, number>();
           for (const r of records) counts.set(curOf(config, r), (counts.get(curOf(config, r)) ?? 0) + 1);
           return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "EUR";
         })();
-        const refundOf = (r: CaseRecord) => (config.refundedField ? Number(r[config.refundedField]) || 0 : 0);
+        // Valor devolvido: o reembolsado ou, sem ele, a % oferecida sobre a encomenda.
+        const refundOf = (r: CaseRecord) => {
+          const v = config.refundedField ? Number(r[config.refundedField]) : NaN;
+          return Number.isFinite(v) && v > 0 ? v : (r.amount * refundPctOf(config, r)) / 100;
+        };
         const saved = won.reduce((a, r) => a + Math.max(0, r.amount - refundOf(r)), 0);
-        const lostValue = lost.reduce((a, r) => a + r.amount, 0);
+        const lostValue = lost.reduce((a, r) => a + refundOf(r), 0);
         return (
           <section className="grid gap-4 sm:grid-cols-3">
             <Stat
@@ -203,7 +213,7 @@ function Inner({ config }: { config: CaseConfig }) {
             <Stat
               label="Valor salvo acumulado"
               value={fmtCur(saved, allCur)}
-              sub={lostValue ? `${fmtCur(lostValue, allCur)} perdidos` : "nas disputas ganhas"}
+              sub={lostValue ? `${fmtCur(lostValue, allCur)} reembolsados nas perdidas` : "nas disputas ganhas"}
             />
           </section>
         );
@@ -255,7 +265,7 @@ function Inner({ config }: { config: CaseConfig }) {
             else rec.createdBy = existing.createdBy ?? null;
             setRecords((prev) => (prev.some((p) => p.id === rec.id) ? prev.map((p) => (p.id === rec.id ? rec : p)) : [...prev, rec]));
             if (!existing) addLog(rec.id, "created", "Caso registado");
-            else if (existing.status !== rec.status) addLog(rec.id, "status", `Estado: ${statusOf(existing.status).label} → ${statusOf(rec.status).label}`);
+            else if (existing.status !== rec.status) addLog(rec.id, "status", `Estado: ${statusOf(existing.status).label} → ${statusOf(rec.status).label}${outcomeNote(config, rec)}`);
             else addLog(rec.id, "edited", "Dados atualizados");
             if (sent) addLog(rec.id, "status", sent);
             setEditing(null);
@@ -271,8 +281,10 @@ function Inner({ config }: { config: CaseConfig }) {
               {[
                 ...(config.noAllFilter ? [] : [{ key: "all", label: "Todos" }]),
                 ...(config.statuses.length > 2 || config.noAllFilter ? [{ key: "open", label: "Em aberto" }] : []),
-                ...config.statuses.filter((s) => !((config.statuses.length > 2 || config.noAllFilter) && s.key === "open")).map((s) => ({ key: s.key, label: s.label })),
                 ...(config.approval ? [{ key: "ap:pending", label: "À espera de aprovação" }] : []),
+                ...(config.outcome
+                  ? [{ key: "out:Ganha", label: "Resolvidas a favor" }, { key: "out:Perdida", label: "Perdidas" }]
+                  : config.statuses.filter((s) => !((config.statuses.length > 2 || config.noAllFilter) && s.key === "open")).map((s) => ({ key: s.key, label: s.label }))),
               ].map((f) => (
                 <button key={f.key} onClick={() => setStatusFilter(f.key)} className={cn("rounded-md px-2.5 py-1", statusFilter === f.key ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>
                   {f.label}
@@ -547,6 +559,9 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {outcomeOf(config, record) && (
+            <span className={cn("rounded-md px-2 py-1.5 text-sm font-medium", toneClass[outcomeOf(config, record) === "Ganha" ? "good" : "bad"])}>{outcomeOf(config, record)}</span>
+          )}
           {config.approval && <ApprovalBadge config={config} record={record} size="sm" />}
           <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
             {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
@@ -657,7 +672,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
             rec.createdBy = record.createdBy ?? null;
             const sent = applyThreshold(config, rec, record);
             setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
-            if (record.status !== rec.status) addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(rec.status).label}`);
+            if (record.status !== rec.status) addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(rec.status).label}${outcomeNote(config, rec)}`);
             else addLog("edited", "Dados atualizados");
             if (sent) addLog("status", sent);
             setEditing(false);
@@ -672,7 +687,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
           onStatus={(next) => {
             if (next === record.status) return;
             setRecords((prev) => prev.map((p) => (p.id === id ? { ...p, status: next } : p)));
-            addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(next).label}`);
+            addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...record, status: next })}`);
           }}
           onNote={(text) => addLog("note", text)}
           onEdit={() => setEditing(true)}
