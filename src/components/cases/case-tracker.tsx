@@ -725,6 +725,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
             <>
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Instruções</p>
               <ol className="space-y-3 text-sm">
+                {approvalMessages.length === 0 && <li className="text-muted-foreground">Sem instruções de momento.</li>}
                 {approvalMessages.map(({ d, note }, i) => (
                   <li key={i} className="border-l-2 border-border pl-3">
                     <p className="text-foreground">{note}</p>
