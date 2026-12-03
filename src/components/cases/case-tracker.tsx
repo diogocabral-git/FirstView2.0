@@ -23,16 +23,16 @@ const toneClass: Record<Tone, string> = {
 const empty = (): CaseRecord[] => [];
 const emptyLog = (): CaseLog => ({});
 const isNum = (t: string) => t === "money" || t === "percent";
-const fmtPercent = (n: number) => `${n.toLocaleString("pt-PT", { maximumFractionDigits: 2 })}%`;
+export const fmtPercent = (n: number) => `${n.toLocaleString("pt-PT", { maximumFractionDigits: 2 })}%`;
 const SYMBOL: Record<string, string> = { GBP: "£", EUR: "€", USD: "$" };
-function fmtCur(n: number, cur: string) {
+export function fmtCur(n: number, cur: string) {
   try {
     return new Intl.NumberFormat("pt-PT", { style: "currency", currency: cur || "EUR" }).format(n);
   } catch {
     return fmtMoney(n);
   }
 }
-const curOf = (config: CaseConfig, r: Record<string, unknown> | null | undefined) =>
+export const curOf = (config: CaseConfig, r: Record<string, unknown> | null | undefined) =>
   (config.currencyField && r && typeof r[config.currencyField] === "string" && (r[config.currencyField] as string)) || "EUR";
 const uid = () => Math.random().toString(36).slice(2, 10);
 

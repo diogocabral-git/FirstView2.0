@@ -4,13 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Check, Minus, Pencil, Plus, Shield, Trash2, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { navigation } from "@/lib/nav";
-import { grantableItems, USERS_HREF, useAccess } from "@/lib/access";
+import { grantableItems, OWNER_ONLY, useAccess } from "@/lib/access";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { useUsername } from "@/lib/supabase/use-username";
 import { createMember, listMembers, removeMember, updateMember, type Member } from "@/lib/team";
 
 const groups = navigation
-  .map((g) => ({ label: g.label, items: g.items.filter((i) => i.href !== USERS_HREF) }))
+  .map((g) => ({ label: g.label, items: g.items.filter((i) => !OWNER_ONLY.includes(i.href)) }))
   .filter((g) => g.items.length > 0);
 const ALL = grantableItems.map((i) => i.href);
 

@@ -10,7 +10,7 @@ const storesFallback = (): Store[] => [{ id: "main", name: "A minha loja" }];
 const activeFallback = () => "main";
 
 /** Páginas com dados comuns a todas as lojas: aí o seletor não aparece. */
-const SHARED_PAGES = ["/competitors", "/brands", "/tasks", "/users"];
+const SHARED_PAGES = ["/competitors", "/brands", "/tasks", "/users", "/approvals"];
 /** Páginas onde não há vista "Todas as lojas" (os dados são sempre de uma loja). */
 const NO_COMBINED = ["/product-feed"];
 const isSharedPage = (path: string) => SHARED_PAGES.some((p) => path === p || path.startsWith(`${p}/`));

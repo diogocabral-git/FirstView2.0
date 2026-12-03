@@ -8,6 +8,9 @@ import { allNavItems } from "./nav";
 import { isSupabaseConfigured } from "./supabase/env";
 
 export const USERS_HREF = "/users";
+export const APPROVALS_HREF = "/approvals";
+/** Secções só do dono: nunca se dão a utilizadores da equipa. */
+export const OWNER_ONLY = [USERS_HREF, APPROVALS_HREF];
 
 export type Access =
   | { role: "loading" }
@@ -32,8 +35,8 @@ export function useAccess(): Access {
   return useSyncExternalStore(subscribe, () => current, () => current);
 }
 
-/** Secções que se podem dar a um utilizador (todas menos Utilizadores, que é só do dono). */
-export const grantableItems = allNavItems.filter((i) => i.href !== USERS_HREF);
+/** Secções que se podem dar a um utilizador (todas menos as que são só do dono). */
+export const grantableItems = allNavItems.filter((i) => !OWNER_ONLY.includes(i.href));
 
 /** A secção a que um caminho pertence (ex.: /competitors/empresa → /competitors). */
 export function sectionOf(pathname: string) {
@@ -42,7 +45,7 @@ export function sectionOf(pathname: string) {
 
 export function canSee(access: Access, href: string) {
   if (access.role === "owner" || access.role === "demo") return true;
-  if (access.role === "member") return href !== USERS_HREF && access.allowed.includes(href);
+  if (access.role === "member") return !OWNER_ONLY.includes(href) && access.allowed.includes(href);
   return false;
 }
 

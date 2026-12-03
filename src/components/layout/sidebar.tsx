@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Eye, Menu, X } from "lucide-react";
 import { navigation } from "@/lib/nav";
-import { canSee, useAccess } from "@/lib/access";
+import { APPROVALS_HREF, canSee, useAccess } from "@/lib/access";
+import { PendingBadge } from "@/components/cases/approvals";
 import { cn } from "@/lib/utils";
 import { AccountMenu } from "./account-menu";
 
@@ -45,6 +46,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
                   >
                     <item.icon className="size-4" />
                     {item.label}
+                    {item.href === APPROVALS_HREF && <PendingBadge />}
                   </Link>
                 </li>
               );
