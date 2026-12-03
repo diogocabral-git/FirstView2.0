@@ -40,12 +40,13 @@ function applyThreshold(config: CaseConfig, rec: CaseRecord, prev: CaseRecord | 
   if (!ap) return null;
   const pct = typeof rec.refundPct === "number" ? rec.refundPct : null;
   if (prev && prev.refundPct === rec.refundPct) return null;
-  if (pct === null || pct < ap.threshold) {
-    if (rec[ap.field]) {
-      rec[ap.field] = null;
-      return "Já não precisa de aprovação: reembolso abaixo de " + ap.threshold + "%";
-    }
+  if (pct === null) {
+    rec[ap.field] = null;
     return null;
+  }
+  if (pct < ap.threshold) {
+    rec[ap.field] = "approved";
+    return `Aprovado automaticamente: reembolso de ${fmtPercent(pct)} (abaixo de ${ap.threshold}%)`;
   }
   rec[ap.field] = "pending";
   return `Enviado para aprovação: reembolso de ${fmtPercent(pct)} (igual ou acima de ${ap.threshold}%)`;

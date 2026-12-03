@@ -67,8 +67,11 @@ export const APPROVAL_STATES: Record<ApprovalState, { label: string; tone: Tone 
   rejected: { label: "Recusado", tone: "bad" },
 };
 export const approvalOf = (config: CaseConfig, r: CaseRecord): ApprovalState | null => {
-  const v = config.approval ? r[config.approval.field] : null;
-  return v === "pending" || v === "approved" || v === "rejected" ? v : null;
+  if (!config.approval) return null;
+  const v = r[config.approval.field];
+  if (v === "pending" || v === "approved" || v === "rejected") return v;
+  // Abaixo do limite não precisa de autorização: fica aprovado sozinho.
+  return typeof r.refundPct === "number" && r.refundPct < config.approval.threshold ? "approved" : null;
 };
 
 /** Converte registos guardados com estados antigos. Devolve null se nada mudou. */
