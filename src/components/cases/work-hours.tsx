@@ -82,7 +82,7 @@ function Inner() {
         <Stat label="Horas no mês" value={fmtHours(totalMin)} sub={`${workedDays} dia${workedDays === 1 ? "" : "s"} com horas`} />
         <Stat label="Valor do mês" value={money(totalAmount)} sub={log.rate ? `${money(log.rate)} por hora` : "valores escritos à mão"} />
         <div className="rounded-xl border border-border bg-card p-5">
-          <label htmlFor="rate" className="text-sm text-muted-foreground">Valor por hora (opcional)</label>
+          <label htmlFor="rate" className="text-sm text-muted-foreground">Valor por hora</label>
           <div className="mt-1 flex items-center gap-2">
             <input
               id="rate"
