@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileSpreadsheet, Wallet, Rss,
-  Eye, Undo2, CreditCard, ShieldAlert, ListTodo, Plug, CalendarDays, CalendarRange, CalendarClock,
+  Eye, Tag, Undo2, CreditCard, ShieldAlert, ListTodo, Plug, CalendarDays, CalendarRange, CalendarClock,
   type LucideIcon,
 } from "lucide-react";
 
@@ -21,6 +21,7 @@ export const navigation: NavGroup[] = [
     items: [
       { label: "Product Feed", href: "/product-feed", icon: Rss, description: "Feed de produtos para Meta e Google." },
       { label: "Competitors", href: "/competitors", icon: Eye, description: "Acompanhamento de lojas e anúncios concorrentes." },
+      { label: "Brands", href: "/brands", icon: Tag, description: "Marcas que acompanhas, com as lojas e os anúncios de cada uma." },
     ],
   },
   {

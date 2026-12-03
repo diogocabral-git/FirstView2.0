@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Archive, ArchiveRestore, ChevronLeft, Eye, ExternalLink, Pencil, Plus, Search, Store as StoreIcon, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { COMPANIES_KEY, useMounted, useStore, type Company } from "@/lib/store";
+import { BRAND_COMPANIES_KEY, BRAND_STORES_KEY, COMPANIES_KEY, useMounted, useStore, type Company } from "@/lib/store";
 import { dayShort, todayInLisbon } from "@/lib/dates";
 
 type WatchedProduct = { id: string; name: string; url: string; price: number | null };
@@ -26,7 +26,35 @@ type Competitor = {
   collections?: WatchedCollection[];
 };
 
-const KEY = "fv.v2.competitors";
+/** A mesma página serve para Competitors e Brands, cada uma com os seus dados. */
+export type Kind = "competitors" | "brands";
+const CFG = {
+  competitors: {
+    companiesKey: COMPANIES_KEY,
+    storesKey: "fv.v2.competitors",
+    base: "/competitors",
+    title: "Competitors",
+    subtitle: "As empresas concorrentes que acompanhas. Abre uma para ver as lojas dela.",
+    back: "Empresas concorrentes",
+    newCompany: "Nova empresa concorrente",
+    newStore: "Nova loja concorrente",
+    editStore: "Editar loja concorrente",
+  },
+  brands: {
+    companiesKey: BRAND_COMPANIES_KEY,
+    storesKey: BRAND_STORES_KEY,
+    base: "/brands",
+    title: "Brands",
+    subtitle: "As marcas que acompanhas. Abre uma para ver as lojas dela.",
+    back: "Brands",
+    newCompany: "Nova empresa",
+    newStore: "Nova loja",
+    editStore: "Editar loja",
+  },
+} as const;
+type Cfg = (typeof CFG)[Kind];
+const CfgCtx = createContext<Cfg>(CFG.competitors);
+const useCfg = () => useContext(CfgCtx);
 const empty = (): Competitor[] => [];
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -44,10 +72,14 @@ const googleAds = (domain: string) => `https://adstransparency.google.com/?regio
 const adLibrary = (q: string) =>
   `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&search_type=keyword_unordered&q=${encodeURIComponent(q)}`;
 
-export function Competitors() {
+export function Competitors({ kind = "competitors" }: { kind?: Kind }) {
   const mounted = useMounted();
   if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
-  return <Inner />;
+  return (
+    <CfgCtx.Provider value={CFG[kind]}>
+      <Inner key={kind} />
+    </CfgCtx.Provider>
+  );
 }
 
 const companiesFallback = (): Company[] => [];
@@ -57,8 +89,9 @@ const staleDate = (today: string) => new Date(Date.parse(today) - 7 * 864e5).toI
 
 /** Lista de concorrentes de uma empresa (as lojas sem empresa ficam em "Sem empresa"). */
 function useCompanyData() {
-  const [companies, setCompanies] = useStore<Company[]>(COMPANIES_KEY, companiesFallback);
-  const [list, setList] = useStore<Competitor[]>(KEY, empty);
+  const cfg = useCfg();
+  const [companies, setCompanies] = useStore<Company[]>(cfg.companiesKey, companiesFallback);
+  const [list, setList] = useStore<Competitor[]>(cfg.storesKey, empty);
   const known = new Set(companies.map((c) => c.id));
   const storesOf = (id: string) => list.filter((c) => (id === NO_COMPANY ? !c.companyId || !known.has(c.companyId) : c.companyId === id));
   const orphans = storesOf(NO_COMPANY);
@@ -69,6 +102,7 @@ function useCompanyData() {
 /* ---------------- página inicial: só as empresas ---------------- */
 
 function Inner() {
+  const cfg = useCfg();
   const [today] = useState(todayInLisbon);
   const { setCompanies, setList, storesOf, all } = useCompanyData();
   const [editing, setEditing] = useState<Company | "new" | null>(null);
@@ -86,8 +120,8 @@ function Inner() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Competitors</h1>
-          <p className="text-muted-foreground">As empresas concorrentes que acompanhas. Abre uma para ver as lojas dela.</p>
+          <h1 className="text-2xl font-semibold">{cfg.title}</h1>
+          <p className="text-muted-foreground">{cfg.subtitle}</p>
         </div>
         <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
           <Plus className="size-4" /> Nova empresa
@@ -166,7 +200,7 @@ function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
 }) {
   const following = stores.filter((s) => !s.archived);
   const stale = following.filter((s) => !s.lastChecked || s.lastChecked < staleDate(today)).length;
-  const link = `/competitors/empresa#${c.id}`;
+  const link = `${useCfg().base}/empresa#${c.id}`;
   return (
     <div className="flex flex-col rounded-xl border border-border bg-card transition-colors hover:border-primary/50">
       <div className="flex items-start justify-between gap-3 border-b border-border p-4">
@@ -268,6 +302,7 @@ function withAnywhere(url: string) {
 }
 
 function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; onSave: (c: Company) => void; onCancel: () => void }) {
+  const cfg = useCfg();
   const [v, setV] = useState({
     name: initial?.name ?? "",
     url: initial?.url ?? "",
@@ -294,7 +329,7 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
       }}
       className="space-y-4 rounded-xl border border-border bg-card p-5"
     >
-      <h3 className="font-semibold">{initial ? "Editar empresa" : "Nova empresa concorrente"}</h3>
+      <h3 className="font-semibold">{initial ? "Editar empresa" : cfg.newCompany}</h3>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome da empresa *</span><input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Ex.: Art Prestige LLC" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Site</span><input value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="empresa.com" className={inputCls} /></label>
@@ -322,11 +357,15 @@ const subscribeHash = (cb: () => void) => {
   return () => window.removeEventListener("hashchange", cb);
 };
 
-export function CompanyPage() {
+export function CompanyPage({ kind = "competitors" }: { kind?: Kind }) {
   const mounted = useMounted();
   const id = useSyncExternalStore(subscribeHash, () => decodeURIComponent(window.location.hash.slice(1)), () => "");
   if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
-  return <CompanyInner key={id} id={id} />;
+  return (
+    <CfgCtx.Provider value={CFG[kind]}>
+      <CompanyInner key={`${kind}:${id}`} id={id} />
+    </CfgCtx.Provider>
+  );
 }
 
 function CompanyInner({ id }: { id: string }) {
@@ -449,9 +488,10 @@ function CompanyInner({ id }: { id: string }) {
 }
 
 function BackLink() {
+  const cfg = useCfg();
   return (
-    <Link href="/competitors" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-      <ChevronLeft className="size-4" /> Empresas concorrentes
+    <Link href={cfg.base} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+      <ChevronLeft className="size-4" /> {cfg.back}
     </Link>
   );
 }
@@ -569,6 +609,7 @@ function CompetitorForm({ initial, companies, companyId, onSave, onCancel }: {
   onSave: (c: Competitor) => void;
   onCancel: () => void;
 }) {
+  const cfg = useCfg();
   const [company, setCompany] = useState(initial?.companyId && companies.some((c) => c.id === initial.companyId) ? initial.companyId : companyId);
   const [v, setV] = useState({
     name: initial?.name ?? "",
@@ -598,7 +639,7 @@ function CompetitorForm({ initial, companies, companyId, onSave, onCancel }: {
       }}
       className="space-y-4 rounded-xl border border-border bg-card p-5"
     >
-      <h3 className="font-semibold">{initial ? "Editar loja concorrente" : "Nova loja concorrente"}</h3>
+      <h3 className="font-semibold">{initial ? cfg.editStore : cfg.newStore}</h3>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-muted-foreground">Empresa *</span>
