@@ -167,6 +167,8 @@ function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
   const following = stores.filter((s) => !s.archived);
   const stale = following.filter((s) => !s.lastChecked || s.lastChecked < staleDate(today)).length;
   const link = `/competitors/empresa#${c.id}`;
+  // Site da empresa; se não tiver, o da primeira loja.
+  const adsDomain = c.url ? domainOf(c.url) : following[0]?.url ? domainOf(following[0].url) : "";
   return (
     <div className="flex flex-col rounded-xl border border-border bg-card transition-colors hover:border-primary/50">
       <div className="flex items-start justify-between gap-3 border-b border-border p-4">
@@ -206,14 +208,9 @@ function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
           <Link href={link} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
             <StoreIcon className="size-3.5" /> Ver lojas
           </Link>
-          {c.url && (
-            <a href={googleAds(domainOf(c.url))} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
+          {adsDomain && (
+            <a href={googleAds(adsDomain)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
               Anúncios no Google <ExternalLink className="size-3" />
-            </a>
-          )}
-          {c.id !== NO_COMPANY && (
-            <a href={adLibrary(c.name)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
-              Anúncios na Meta <ExternalLink className="size-3" />
             </a>
           )}
         </div>
