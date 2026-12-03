@@ -183,6 +183,39 @@ function Inner({ config }: { config: CaseConfig }) {
         </div>
       </div>
 
+      {config.outcomeStats && (() => {
+        const won = records.filter((r) => statusOf(r.status).won);
+        const lost = records.filter((r) => statusOf(r.status).lost);
+        const decided = won.length + lost.length;
+        const allCur = (() => {
+          const counts = new Map<string, number>();
+          for (const r of records) counts.set(curOf(config, r), (counts.get(curOf(config, r)) ?? 0) + 1);
+          return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "EUR";
+        })();
+        const refundOf = (r: CaseRecord) => (config.refundedField ? Number(r[config.refundedField]) || 0 : 0);
+        const saved = won.reduce((a, r) => a + Math.max(0, r.amount - refundOf(r)), 0);
+        const lostValue = lost.reduce((a, r) => a + r.amount, 0);
+        return (
+          <section className="grid gap-4 sm:grid-cols-3">
+            <Stat
+              label="Win vs Loss rate"
+              value={decided ? `${fmtPct((won.length / decided) * 100)} / ${fmtPct((lost.length / decided) * 100)}` : "—"}
+              sub={`${won.length} ganha${won.length === 1 ? "" : "s"} · ${lost.length} perdida${lost.length === 1 ? "" : "s"}`}
+            />
+            <Stat
+              label="Nº de disputas"
+              value={String(records.length)}
+              sub={`${records.length - decided} em aberto · ${decided} decidida${decided === 1 ? "" : "s"}`}
+            />
+            <Stat
+              label="Valor salvo acumulado"
+              value={fmtCur(saved, allCur)}
+              sub={lostValue ? `${fmtCur(lostValue, allCur)} perdidos` : "nas disputas resolvidas a favor"}
+            />
+          </section>
+        );
+      })()}
+
       {!config.hideStats && (
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label={`${amountLabel} este mês`} value={money(monthAmount)} sub={`${monthRecords.length} ${config.item}${monthRecords.length === 1 ? "" : "s"}${fees ? ` · ${money(fees)} em taxas` : ""}${refunded ? ` · ${money(refunded)} reembolsado` : ""}`} />

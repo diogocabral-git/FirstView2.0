@@ -46,6 +46,8 @@ export type CaseConfig = {
   approval?: { field: string; threshold: number };
   /** Estados antigos convertidos para o modelo atual (estado + aprovação). */
   legacy?: Record<string, { status: string; approval?: ApprovalState }>;
+  /** Resumo de resultados (sempre acumulado): win vs loss, nº de casos e valor salvo. */
+  outcomeStats?: boolean;
   /** Sem o separador "Todos": a lista abre nos casos em aberto. */
   noAllFilter?: boolean;
   /** Esconder os resumos (cartões no topo e repartição por motivo). */
@@ -197,6 +199,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     refundedField: "refunded",
     deadlineField: "dueDate",
     hideStats: true,
+    outcomeStats: true,
     noAllFilter: true,
     fields: [
       { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
