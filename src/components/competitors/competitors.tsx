@@ -310,11 +310,12 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
     notes: initial?.notes ?? "",
     googleAdsUrl: initial?.googleAdsUrl ?? "",
   });
+  const companyValid = v.name.trim() && v.niche.trim() && v.country.trim();
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (!v.name.trim()) return;
+        if (!companyValid) return;
         onSave({
           ...(initial ?? {}),
           id: initial?.id ?? `co${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
@@ -330,8 +331,8 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
       <h3 className="font-semibold">{initial ? "Editar empresa" : cfg.newCompany}</h3>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome da empresa *</span><input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Ex.: Art Prestige LLC" className={inputCls} /></label>
-        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: roupa" className={inputCls} /></label>
-        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Mercado</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Estados Unidos" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho *</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: roupa" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Mercado *</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: Estados Unidos" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4">
           <span className="text-muted-foreground">Página da empresa no Google Ads Transparency (opcional)</span>
           <input value={v.googleAdsUrl} onChange={(e) => setV({ ...v, googleAdsUrl: e.target.value })} placeholder="https://adstransparency.google.com/advertiser/AR…" className={inputCls} />
@@ -340,7 +341,7 @@ function CompanyForm({ initial, onSave, onCancel }: { initial: Company | null; o
         <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4"><span className="text-muted-foreground">Notas</span><textarea rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} placeholder="Como trabalham, que mercados, ofertas…" className={inputCls} /></label>
       </div>
       <div className="flex gap-2">
-        <button disabled={!v.name.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
+        <button disabled={!companyValid} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
         <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
       </div>
     </form>
@@ -615,7 +616,7 @@ function CompetitorForm({ initial, companies, companyId, onSave, onCancel }: {
     country: initial?.country ?? "",
     notes: initial?.notes ?? "",
   });
-  const valid = v.name.trim() && v.url.trim() && company;
+  const valid = v.name.trim() && v.url.trim() && v.niche.trim() && v.country.trim() && company;
   return (
     <form
       onSubmit={(e) => {
@@ -647,8 +648,8 @@ function CompetitorForm({ initial, companies, companyId, onSave, onCancel }: {
         </label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nome da loja *</span><input autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Ex.: Grace" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Site *</span><input value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="loja.com" className={inputCls} /></label>
-        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: vestidos" className={inputCls} /></label>
-        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Mercado</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: França" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Nicho *</span><input value={v.niche} onChange={(e) => setV({ ...v, niche: e.target.value })} placeholder="Ex.: vestidos" className={inputCls} /></label>
+        <label className="flex flex-col gap-1 text-sm"><span className="text-muted-foreground">Mercado *</span><input value={v.country} onChange={(e) => setV({ ...v, country: e.target.value })} placeholder="Ex.: França" className={inputCls} /></label>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-3"><span className="text-muted-foreground">Notas</span><textarea rows={2} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} placeholder="Ofertas, ângulos de anúncio, preços…" className={inputCls} /></label>
       </div>
       <div className="flex gap-2">
