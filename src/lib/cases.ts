@@ -250,7 +250,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
         options: ["Item não recebido", "Atraso na entrega", "Não corresponde à descrição", "Defeito / danificado", "Tamanho errado", "Não autorizado", "Pedido de informação", "Outro"],
       },
       { key: "threat", label: "Ameaça de chargeback / banco", type: "select", inTable: true, options: ["Sim", "Não"], group: CASE },
-      { key: "dueDate", label: "Prazo de resposta", type: "date", inTable: true, group: CASE },
+      { key: "dueDate", label: "Prazo de resposta", type: "date", group: CASE },
       { key: "tracking", label: "Tracking da encomenda", type: "text", placeholder: "Nº ou link", group: CASE },
       { key: "link", label: "Link do caso", type: "url", placeholder: "PayPal, Shopify, email…", group: CASE },
       { key: "resolution", label: "Solução", type: "select", options: ["Reembolso total", "Reembolso parcial", "Reenvio", "Troca", "Cupão", "Sem compensação"], group: RESOLUTION },
