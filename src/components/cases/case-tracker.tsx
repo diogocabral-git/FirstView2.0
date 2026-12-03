@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, Lock, RotateCcw, ChevronLeft, ChevronRight, ExternalLink, MessageSquarePlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
+import { useActiveStoreName, useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
+import { StoreOverview } from "@/components/cases/store-overview";
 import { addDays, dayShort, MONTHS_LONG, shiftMonth, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { daysInMonth, isoDate, sumDays } from "@/lib/profit-sheet";
@@ -123,8 +124,11 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function CaseTracker({ kind }: { kind: CaseConfig["kind"] }) {
   const mounted = useMounted();
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
   if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
-  return <Inner config={caseConfigs[kind]} />;
+  const config = caseConfigs[kind];
+  if (config.storeOverview && hash !== "loja") return <StoreOverview config={config} />;
+  return <Inner config={config} />;
 }
 
 function Inner({ config }: { config: CaseConfig }) {
@@ -141,6 +145,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const [log, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
   const username = useUsername();
   const amountLabel = config.amountLabel ?? "Valor";
+  const storeName = useActiveStoreName();
 
   const addLog = (id: string, kind: CaseLogEntry["kind"], text: string) =>
     setLog((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), { at: new Date().toISOString(), by: username, text, kind }] }));
@@ -201,7 +206,12 @@ function Inner({ config }: { config: CaseConfig }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{config.title}</h1>
+          {config.storeOverview && (
+            <Link href={CASE_BASE[config.kind]} onClick={(e) => { e.preventDefault(); goHash(""); }} className="mb-1 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+              <ArrowLeft className="size-4" /> Lojas
+            </Link>
+          )}
+          <h1 className="text-2xl font-semibold">{config.title}{config.storeOverview && <span className="text-muted-foreground"> · {storeName}</span>}</h1>
           <p className="text-muted-foreground">{config.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
@@ -615,7 +625,7 @@ export function CaseFields({ config, record, className, wide }: { config: CaseCo
 
 const isDecision = (e: CaseLogEntry) => e.kind === "status" && /^(Reembolso (aprovado|recusado)|Reabertura (aprovada|recusada))/.test(e.text);
 /** Última decisão do dono em cada caso que ainda não foi aberta pela equipa. */
-function unseenDecisions(records: CaseRecord[], log: CaseLog) {
+export function unseenDecisions(records: CaseRecord[], log: CaseLog) {
   return records
     .flatMap((r) => {
       const d = (log[r.id] ?? []).filter(isDecision).sort((a, b) => b.at.localeCompare(a.at))[0];
@@ -758,13 +768,26 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   );
 }
 
-const CASE_BASE: Record<CaseConfig["kind"], string> = { refunds: "/refunds", chargebacks: "/chargebacks", disputes: "/disputes" };
+export const CASE_BASE: Record<CaseConfig["kind"], string> = { refunds: "/refunds", chargebacks: "/chargebacks", disputes: "/disputes" };
 /** Página de um caso: /disputes/caso#<id> (os casos só existem no browser, por isso o id vai no #). */
+/** Lista de casos da loja ativa (com cartões por loja, a lista fica em #loja). */
+export const listHref = (config: CaseConfig) => `${CASE_BASE[config.kind]}${config.storeOverview ? "#loja" : ""}`;
 export const caseHref = (config: CaseConfig) => `${CASE_BASE[config.kind]}/caso`;
+
+/** Muda o # sem recarregar e avisa quem está a ouvir. */
+export function goHash(hash: string) {
+  window.history.pushState(null, "", hash ? `#${hash}` : window.location.pathname);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
 
 const subscribeHash = (cb: () => void) => {
   window.addEventListener("hashchange", cb);
-  return () => window.removeEventListener("hashchange", cb);
+  // Os links do menu mudam o URL sem "hashchange": verifica também de vez em quando.
+  const timer = window.setInterval(cb, 300);
+  return () => {
+    window.removeEventListener("hashchange", cb);
+    window.clearInterval(timer);
+  };
 };
 
 export function CasePage({ kind }: { kind: CaseConfig["kind"] }) {
@@ -788,7 +811,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
     setLog((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), { at: new Date().toISOString(), by: username, text, kind }] }));
 
   const back = (
-    <Link href={CASE_BASE[config.kind]} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+    <Link href={listHref(config)} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
       <ArrowLeft className="size-4" /> {config.title}
     </Link>
   );
@@ -853,7 +876,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
               delete next[id];
               return next;
             });
-            router.push(CASE_BASE[config.kind]);
+            router.push(listHref(config));
           }}
         />
       )}

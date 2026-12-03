@@ -59,6 +59,8 @@ export type CaseConfig = {
   simpleForm?: boolean;
   /** Sem o separador "Todos": a lista abre nos casos em aberto. */
   noAllFilter?: boolean;
+  /** Ao abrir a secção, mostra primeiro um cartão por loja com os números. */
+  storeOverview?: boolean;
   /** Esconder os resumos (cartões no topo e repartição por motivo). */
   hideStats?: boolean;
 };
@@ -234,6 +236,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     simpleForm: true,
     outcome: { lostAtPct: 70 },
     noAllFilter: true,
+    storeOverview: true,
     fields: [
       { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
       { key: "customer", label: "Cliente", type: "text", inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
