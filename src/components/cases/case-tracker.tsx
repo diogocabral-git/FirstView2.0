@@ -68,6 +68,18 @@ function ApprovalBadge({ config, record, size = "xs" }: { config: CaseConfig; re
     </span>
   );
 }
+const plain = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+/** Procura pelo nome do cliente ou pela data do caso (03/12, 03/12/2026, 3-12, 2026-12-03 ou "3 dez"). */
+function matchesSearch(r: CaseRecord, query: string) {
+  const q = plain(query);
+  if (!q) return true;
+  if (plain(String(r.customer ?? "")).includes(q)) return true;
+  const [y, m, d] = r.date.split("-");
+  const day = String(Number(d));
+  const dates = [r.date, `${d}/${m}/${y}`, `${d}/${m}`, `${day}/${Number(m)}`, `${day}/${Number(m)}/${y}`, `${d}-${m}-${y}`, `${d}-${m}`, `${day}-${Number(m)}`, plain(dayShort(r.date))];
+  const qd = q.replace(/\./g, "/");
+  return dates.some((x) => x === qd || x.startsWith(qd + "/") || (qd.length >= 5 && x.startsWith(qd)));
+}
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function CaseTracker({ kind }: { kind: CaseConfig["kind"] }) {
@@ -137,9 +149,9 @@ function Inner({ config }: { config: CaseConfig }) {
   }).filter((r) => r.count > 0).sort((a, b) => b.amount - a.amount) ?? [];
 
   const visible = records
-    .filter((r) => r.date.startsWith(prefix) || (statusFilter === "open" && statusOf(r.status).open))
-    .filter((r) => statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : r.status === statusFilter))
-    .filter((r) => !query || Object.values(r).some((v) => String(v ?? "").toLowerCase().includes(query.toLowerCase())))
+    .filter((r) => query.trim() !== "" || r.date.startsWith(prefix) || (statusFilter === "open" && statusOf(r.status).open))
+    .filter((r) => query.trim() !== "" || statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : r.status === statusFilter))
+    .filter((r) => matchesSearch(r, query))
     .sort((a, b) => b.date.localeCompare(a.date));
 
   const tableFields = config.fields.filter((f) => f.inTable);
@@ -242,7 +254,7 @@ function Inner({ config }: { config: CaseConfig }) {
             </div>
             <label className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm">
               <Search className="size-4 text-muted-foreground" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar" className="w-28 bg-transparent outline-none sm:w-36" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cliente ou data (ex.: 03/12)" className="w-44 bg-transparent outline-none sm:w-56" />
             </label>
           </div>
           <div className="overflow-x-auto">
