@@ -14,6 +14,8 @@ export type CaseField = {
   group?: string;
   /** Valor pré-preenchido num caso novo. */
   default?: string;
+  /** Não aparece no formulário nem na ficha (fica com o valor por omissão). */
+  hidden?: boolean;
 };
 
 export type CaseStatus = { key: string; label: string; tone: Tone; open: boolean; won?: boolean; lost?: boolean };
@@ -53,6 +55,8 @@ export type CaseConfig = {
   outcomeStats?: boolean;
   /** Depois de concluído não se edita nem apaga; reabrir é um pedido que vai para as Aprovações. */
   lockClosed?: boolean;
+  /** Formulário sem "colar mensagem" nem escolha de estado (o estado muda-se na lista ou no caso). */
+  simpleForm?: boolean;
   /** Sem o separador "Todos": a lista abre nos casos em aberto. */
   noAllFilter?: boolean;
   /** Esconder os resumos (cartões no topo e repartição por motivo). */
@@ -228,13 +232,14 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     deadlineField: "dueDate",
     hideStats: true,
     lockClosed: true,
+    simpleForm: true,
     outcome: { lostAtPct: 70 },
     noAllFilter: true,
     fields: [
       { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
       { key: "customer", label: "Cliente", type: "text", inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
       { key: "email", label: "Email do cliente", type: "email", placeholder: "cliente@email.com", group: CUSTOMER },
-      { key: "currency", label: "Moeda", type: "select", required: true, options: CURRENCIES, default: "GBP", group: CUSTOMER },
+      { key: "currency", label: "Moeda", type: "select", required: true, options: CURRENCIES, default: "GBP", group: CUSTOMER, hidden: true },
       { key: "orderValue", label: "Valor da encomenda", type: "money", required: true, placeholder: "0,00", group: CUSTOMER },
       {
         key: "platform", label: "Canal / plataforma", type: "select", required: true, group: CASE,

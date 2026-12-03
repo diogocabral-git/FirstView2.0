@@ -473,7 +473,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
   return (
     <form onSubmit={(e) => { e.preventDefault(); save(); }} className="space-y-4 rounded-xl border border-border bg-card p-5">
       <h3 className="font-semibold">{initial ? `Editar ${config.item}` : config.newLabel}</h3>
-      {!initial && config.amountFrom && (
+      {!initial && config.amountFrom && !config.simpleForm && (
         <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
           <p className="text-sm text-muted-foreground">Cola aqui a mensagem do caso (como enviarias no WhatsApp) e carrega em Preencher. Os campos que a plataforma reconhecer ficam preenchidos; confirma o resto.</p>
           <textarea rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={"#GRACEWINDSOR1309\nOriginal order value: £50.92\nPartial refund (55%): £28.01"} className={inputCls} />
@@ -485,11 +485,13 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
         {!config.amountFrom && (
           <Field label={`${config.amountLabel ?? "Valor"} (€)`} required><input inputMode="decimal" value={values.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className={inputCls} /></Field>
         )}
-        <Field label="Estado">
-          <select value={values.status} onChange={async (e) => { const v = e.target.value; if (await confirmStatus(config, formApproved, v)) set("status", v); }} className={inputCls}>
-            <StatusOptions config={config} approved={formApproved} current={initial?.status ?? ""} dark={false} />
-          </select>
-        </Field>
+        {!config.simpleForm && (
+          <Field label="Estado">
+            <select value={values.status} onChange={async (e) => { const v = e.target.value; if (await confirmStatus(config, formApproved, v)) set("status", v); }} className={inputCls}>
+              <StatusOptions config={config} approved={formApproved} current={initial?.status ?? ""} dark={false} />
+            </select>
+          </Field>
+        )}
       </div>
       {groups.map((g) => (
         <fieldset key={g.name} className="space-y-3 border-t border-border pt-4">
@@ -545,6 +547,7 @@ function Field({ label, required, wide, children }: { label: string; required?: 
 function groupFields(config: CaseConfig) {
   const groups: { name: string; fields: CaseConfig["fields"] }[] = [];
   for (const f of config.fields) {
+    if (f.hidden) continue;
     const name = f.group ?? "";
     const g = groups.find((x) => x.name === name);
     if (g) g.fields.push(f);
