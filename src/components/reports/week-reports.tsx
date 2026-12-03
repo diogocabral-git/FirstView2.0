@@ -1,13 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { MonthPicker } from "@/components/ui/month-picker";
+import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import { useMounted, useStoreTick } from "@/lib/store";
-import { addDays, asDate, shiftMonth, todayInLisbon, weekStart, WEEKDAYS_SHORT } from "@/lib/dates";
+import { addDays, asDate, todayInLisbon, weekStart, WEEKDAYS_SHORT } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
-import { averageDays, computeDay, daysInMonth, isoDate, isTracked } from "@/lib/profit-sheet";
+import { averageDays, computeDay, isTracked } from "@/lib/profit-sheet";
 import { expensesBetween, statsBetween } from "@/lib/period-stats";
 import { fmtInt, fmtMoney, fmtPct, fmtX } from "@/components/profit-sheet/format";
 
@@ -20,9 +19,8 @@ const toneText = (t: Tone) => (t === "pos" ? "text-emerald-400" : t === "mid" ? 
 const short = (iso: string) => `${asDate(iso).getUTCDate()}/${asDate(iso).getUTCMonth() + 1}`;
 const pct = (a: number, b: number) => (b ? ((a - b) / Math.abs(b)) * 100 : null);
 
-function weeksOfMonth(y: number, m: number) {
-  const first = isoDate(y, m, 1);
-  const last = isoDate(y, m, daysInMonth(y, m));
+/** Semanas (seg–dom) que tocam no intervalo. */
+function weeksBetween(first: string, last: string) {
   const out: { from: string; to: string }[] = [];
   for (let mon = weekStart(first); mon <= last; mon = addDays(mon, 7)) out.push({ from: mon, to: addDays(mon, 6) });
   return out;
@@ -67,17 +65,12 @@ export function WeekReports() {
 function WeekReportsInner() {
   const [today] = useState(todayInLisbon);
   const tick = useStoreTick();
-  const [ym, setYm] = useState({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 });
-  const weeks = useMemo(() => weeksOfMonth(ym.y, ym.m), [ym]);
+  const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
+  const span = periodDates(period.range, today, period.custom);
+  const weeks = useMemo(() => weeksBetween(span.from, span.to), [span.from, span.to]);
   const [weekFrom, setWeekFrom] = useState(() => weekStart(today));
   const week = weeks.find((w) => w.from === weekFrom) ?? weeks.find((w) => w.from <= today && today <= w.to) ?? weeks[0];
 
-  function goMonth(delta: number) {
-    const p = shiftMonth(ym.y, ym.m, delta);
-    setYm(p);
-    const ws = weeksOfMonth(p.y, p.m);
-    setWeekFrom((ws.find((w) => w.from <= today && today <= w.to) ?? ws[0]).from);
-  }
 
   const data = useMemo(() => {
     void tick;
@@ -107,20 +100,16 @@ function WeekReportsInner() {
           <h1 className="text-2xl font-semibold">Week Reports</h1>
           <p className="text-muted-foreground">Resumo da semana, dia a dia, a partir da Profit Sheet e das despesas.</p>
         </div>
-        <div className="flex items-center rounded-lg border border-border bg-card">
-          <button aria-label="Mês anterior" onClick={() => goMonth(-1)} className="p-2 hover:bg-muted"><ChevronLeft className="size-4" /></button>
-          <div className="border-x border-border">
-            <MonthPicker
-              value={ym}
-              onChange={(v) => {
-                setYm(v);
-                const ws = weeksOfMonth(v.y, v.m);
-                setWeekFrom((ws.find((w) => w.from <= today && today <= w.to) ?? ws[0]).from);
-              }}
-            />
-          </div>
-          <button aria-label="Mês seguinte" onClick={() => goMonth(1)} className="p-2 hover:bg-muted"><ChevronRight className="size-4" /></button>
-        </div>
+        <PeriodSelect
+          value={period}
+          today={today}
+          onChange={(p) => {
+            setPeriod(p);
+            const sp = periodDates(p.range, today, p.custom);
+            const ws = weeksBetween(sp.from, sp.to);
+            setWeekFrom((ws.find((w) => w.from <= today && today <= w.to) ?? ws[ws.length - 1]).from);
+          }}
+        />
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -161,7 +150,7 @@ function WeekReportsInner() {
           <tbody>
             {data.days.map(({ d, tracked, r, expenses }) => {
               const tone = tracked ? roasTone(r.roas, r.profit) : null;
-              const inMonth = d.date.slice(0, 7) === isoDate(ym.y, ym.m, 1).slice(0, 7);
+              const inMonth = d.date >= span.from && d.date <= span.to;
               const row: Row = { ...r, gross: d.gross ?? 0, discounts: d.discounts ?? 0, reversals: d.reversals ?? 0, orders: d.orders, aov: d.aov ?? null, cogs: d.cogs, atc: d.atc, checkout: d.checkout, cvr: d.cvr, expenses, finalProfit: r.profit - expenses };
               return (
                 <tr key={d.date} className={cn("border-b border-border", d.date === today && "bg-primary/5", !inMonth && "opacity-60")}>

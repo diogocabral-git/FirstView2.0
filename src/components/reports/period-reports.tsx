@@ -3,8 +3,10 @@
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useMounted, useStoreTick } from "@/lib/store";
-import { MONTHS_LONG, todayInLisbon } from "@/lib/dates";
-import { lastMonths, lastWeeks, type PeriodStats } from "@/lib/period-stats";
+import { MONTHS_LONG, monthKey, shiftMonth, todayInLisbon } from "@/lib/dates";
+import { daysInMonth, isoDate } from "@/lib/profit-sheet";
+import { PeriodSelect, periodDates, type Period } from "@/components/ui/range-picker";
+import { lastWeeks, statsBetween, type PeriodStats } from "@/lib/period-stats";
 import { fmtMoney, fmtPct, fmtX } from "@/components/profit-sheet/format";
 
 type Props = { period: "week" | "month" };
@@ -15,18 +17,43 @@ export function PeriodReports(props: Props) {
   return <PeriodReportsInner {...props} />;
 }
 
+/** Meses (do mais recente para o mais antigo) que tocam no intervalo. */
+function monthsIn(from: string, to: string) {
+  const out: { y: number; m: number }[] = [];
+  let y = Number(to.slice(0, 4));
+  let m = Number(to.slice(5, 7)) - 1;
+  while (monthKey(y, m) >= from.slice(0, 7)) {
+    out.push({ y, m });
+    ({ y, m } = shiftMonth(y, m, -1));
+  }
+  return out;
+}
+
 const pct = (a: number, b: number) => (b ? ((a - b) / Math.abs(b)) * 100 : null);
 
 function PeriodReportsInner({ period }: Props) {
   const [today] = useState(todayInLisbon);
   const tick = useStoreTick();
+  // Por omissão: os últimos 12 meses. Cada mês fica cortado às datas escolhidas.
+  const [range, setRange] = useState<Period>(() => {
+    const p = shiftMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, -11);
+    return { range: "custom", custom: { from: isoDate(p.y, p.m, 1), to: today } };
+  });
+  const span = periodDates(range.range, today, range.custom);
   const rows = useMemo(() => {
     void tick;
-    const list = period === "week" ? lastWeeks(today, 12) : lastMonths(today, 12);
+    const list =
+      period === "week"
+        ? lastWeeks(today, 12)
+        : monthsIn(span.from, span.to).map(({ y, m }) => {
+            const from = isoDate(y, m, 1) < span.from ? span.from : isoDate(y, m, 1);
+            const last = isoDate(y, m, daysInMonth(y, m));
+            return statsBetween(from, last > span.to ? span.to : last, today, "", monthKey(y, m));
+          });
     return list.map((r) =>
       period === "month" ? { ...r, label: `${MONTHS_LONG[Number(r.key.slice(5, 7)) - 1]} ${r.key.slice(0, 4)}` } : r,
     );
-  }, [period, today, tick]);
+  }, [period, today, tick, span.from, span.to]);
 
   const [selected, setSelected] = useState(0);
   const current = rows[selected];
@@ -36,18 +63,21 @@ function PeriodReportsInner({ period }: Props) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        <p className="text-muted-foreground">
-          Resumo por {unit}, calculado a partir da Profit Sheet e das despesas.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">{title}</h1>
+          <p className="text-muted-foreground">
+            Resumo por {unit}, calculado a partir da Profit Sheet e das despesas.
+          </p>
+        </div>
+        {period === "month" && <PeriodSelect value={range} today={today} onChange={(p) => { setRange(p); setSelected(0); }} />}
       </div>
 
       {current && (
         <section className="space-y-3">
           <p className="text-sm text-muted-foreground">
             {period === "week" ? "Semana selecionada" : "Mês selecionado"}: <b className="text-foreground">{current.label}</b>
-            {selected === 0 && <span> (em curso)</span>}
+            {current.from <= today && today <= current.to && <span> (em curso)</span>}
           </p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             <Stat label="Receita líquida" value={fmtMoney(current.totals.netRev)} delta={previous && pct(current.totals.netRev, previous.totals.netRev)} />

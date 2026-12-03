@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ClipboardCopy, Download } from "lucide-react";
+import { ClipboardCopy, Download } from "lucide-react";
+import { PeriodSelect, periodDates, type Period } from "@/components/ui/range-picker";
 import { toBlob, toPng } from "html-to-image";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -32,15 +33,19 @@ function DailyReportsInner() {
   useStoreTick(); // volta a desenhar quando a Profit Sheet muda
   const [today] = useState(todayInLisbon);
   const [fees] = useStore<FeeSettings>(FEES_KEY, () => defaultFeeSettings);
-  const [date, setDate] = useState(today);
-  const [end, setEnd] = useState(today);
+  const [period, setPeriod] = useState<Period>(() => ({ range: "7", custom: { from: today, to: today } }));
+  const span = periodDates(period.range, today, period.custom);
+  const last = span.to > today ? today : span.to;
+  const [picked, setDate] = useState<string | null>(null);
+  const date = picked && picked >= span.from && picked <= last ? picked : last;
   const [copied, setCopied] = useState<"ok" | "fail" | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
 
   const psDay = profitSheetDay(date);
   const tracked = !!psDay && isTracked(psDay);
   const r = tracked ? computeDay(psDay, fees) : null;
-  const days = Array.from({ length: 7 }, (_, i) => addDays(end, i - 6));
+  const days: string[] = [];
+  for (let x = span.from; x <= last; x = addDays(x, 1)) days.push(x);
 
   async function copyImage() {
     if (!cardRef.current) return;
@@ -64,10 +69,6 @@ function DailyReportsInner() {
     a.click();
   }
 
-  function shift(delta: number) {
-    const next = addDays(end, delta);
-    setEnd(next > today ? today : next);
-  }
 
   const d = asDate(date);
   const v = (x: string) => (tracked ? x : "—");
@@ -75,15 +76,15 @@ function DailyReportsInner() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Daily Reports</h1>
-        <p className="text-muted-foreground">A folha de cada dia, feita a partir do que preencheste na Profit Sheet.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Daily Reports</h1>
+          <p className="text-muted-foreground">A folha de cada dia, feita a partir do que preencheste na Profit Sheet.</p>
+        </div>
+        <PeriodSelect value={period} today={today} onChange={(p) => { setPeriod(p); setDate(null); }} />
       </div>
 
-      <div className="flex items-center gap-2">
-        <button aria-label="Dias anteriores" onClick={() => shift(-7)} className="rounded-lg border border-border bg-card p-2 hover:bg-muted">
-          <ChevronLeft className="size-4" />
-        </button>
+      <div className="flex flex-wrap items-center gap-2">
         {days.map((day) => {
           const ps = profitSheetDay(day);
           const has = !!ps && isTracked(ps);
@@ -102,9 +103,6 @@ function DailyReportsInner() {
             </button>
           );
         })}
-        <button aria-label="Dias seguintes" onClick={() => shift(7)} disabled={end >= today} className="rounded-lg border border-border bg-card p-2 hover:bg-muted disabled:opacity-40">
-          <ChevronRight className="size-4" />
-        </button>
       </div>
 
       <div className="space-y-3">
