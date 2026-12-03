@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileSpreadsheet, Wallet, Rss,
-  Eye, Tag, Undo2, CreditCard, ShieldAlert, ListTodo, Plug, CalendarDays, CalendarRange, CalendarClock,
+  Eye, Tag, Undo2, CreditCard, ShieldAlert, ListTodo, Users, CalendarDays, CalendarRange, CalendarClock,
   type LucideIcon,
 } from "lucide-react";
 
@@ -44,7 +44,7 @@ export const navigation: NavGroup[] = [
     label: "Equipa",
     items: [
       { label: "Tarefas", href: "/tasks", icon: ListTodo, description: "Tarefas da equipa." },
-      { label: "Integrações", href: "/integrations", icon: Plug, description: "Ligar Shopify, Meta Ads, Google Ads e Gmail." },
+      { label: "Utilizadores", href: "/users", icon: Users, description: "Quem tem acesso à plataforma e a que secções." },
     ],
   },
 ];

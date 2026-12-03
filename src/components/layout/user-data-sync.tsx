@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { Lock } from "lucide-react";
+import { canSee, firstAllowed, sectionOf, setAccess, useAccess } from "@/lib/access";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { hydrateStore, localEntries, setDeleteHook, setWriteHook } from "@/lib/store";
@@ -32,6 +36,15 @@ export function UserDataSync({ children }: { children: React.ReactNode }) {
       const { data: auth } = await supabase.auth.getUser();
       const user = auth.user;
       if (!user) return;
+      // Dono ou utilizador da equipa de outra conta?
+      const { data: membership } = await supabase.from("team_members").select("allowed, active").eq("member_id", user.id).maybeSingle();
+      if (cancelled) return;
+      if (membership && !membership.active) {
+        setAccess({ role: "revoked" });
+        setReady(true);
+        return;
+      }
+      setAccess(membership ? { role: "member", allowed: (membership.allowed as string[]) ?? [] } : { role: "owner" });
       const { data, error } = await supabase.from("user_data").select("key, value");
       if (cancelled) return;
       if (error) {
@@ -81,5 +94,35 @@ export function UserDataSync({ children }: { children: React.ReactNode }) {
     );
   }
   if (!ready) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
-  return <>{children}</>;
+  return <AccessGate>{children}</AccessGate>;
+}
+
+/** Mostra a página só se a pessoa tiver acesso a esta secção. */
+function AccessGate({ children }: { children: React.ReactNode }) {
+  const access = useAccess();
+  const pathname = usePathname();
+  const router = useRouter();
+  const section = sectionOf(pathname);
+  const allowed = !section || canSee(access, section);
+  const home = firstAllowed(access);
+  const goHome = !allowed && pathname === "/dashboard" && home;
+
+  useEffect(() => {
+    if (goHome) router.replace(home);
+  }, [goHome, home, router]);
+
+  if (access.role === "loading" || goHome) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
+  if (allowed) return <>{children}</>;
+  return (
+    <div className="mx-auto mt-16 max-w-md rounded-xl border border-border bg-card p-8 text-center">
+      <Lock className="mx-auto size-8 text-muted-foreground" />
+      <p className="mt-3 font-medium">{access.role === "revoked" ? "A tua conta já não tem acesso" : "Não tens acesso a esta secção"}</p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {access.role === "revoked" ? "Fala com o dono da conta se precisares de voltar a entrar." : "Pede ao dono da conta para te dar acesso."}
+      </p>
+      {home && (
+        <Link href={home} className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Ir para o início</Link>
+      )}
+    </div>
+  );
 }

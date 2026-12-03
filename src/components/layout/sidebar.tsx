@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Eye, Menu, X } from "lucide-react";
 import { navigation } from "@/lib/nav";
+import { canSee, useAccess } from "@/lib/access";
 import { cn } from "@/lib/utils";
 import { AccountMenu } from "./account-menu";
 
@@ -20,9 +21,13 @@ function Brand() {
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
+  const access = useAccess();
+  const groups = navigation
+    .map((g) => ({ ...g, items: g.items.filter((i) => canSee(access, i.href)) }))
+    .filter((g) => g.items.length > 0);
   return (
     <nav className="flex-1 overflow-y-auto px-3 pb-4">
-      {navigation.map((group) => (
+      {groups.map((group) => (
         <div key={group.label} className="mt-4">
           <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.label}</p>
           <ul className="space-y-0.5">

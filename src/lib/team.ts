@@ -1,0 +1,78 @@
+"use client";
+
+// Utilizadores da equipa: criar, mudar o acesso e remover.
+// Com Supabase: contas reais (team_members). Em modo demo: só uma lista no browser, para experimentar.
+
+import { createClient as createSupabase } from "@supabase/supabase-js";
+import { createClient } from "./supabase/client";
+import { isSupabaseConfigured, supabaseAnonKey, supabaseUrl } from "./supabase/env";
+import { isValidUsername, normalizeUsername, usernameToEmail } from "./supabase/username";
+import { readStore, writeStore } from "./store";
+
+export type Member = { id: string; username: string; allowed: string[] };
+
+const DEMO_KEY = "fv.v2.team";
+const demoList = () => readStore<Member[]>(DEMO_KEY, () => []);
+
+export async function listMembers(): Promise<Member[]> {
+  if (!isSupabaseConfigured) return demoList();
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("team_members")
+    .select("member_id, username, allowed")
+    .eq("active", true)
+    .order("created_at");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((r) => ({ id: r.member_id as string, username: r.username as string, allowed: (r.allowed as string[]) ?? [] }));
+}
+
+export async function createMember(rawUsername: string, password: string, allowed: string[]): Promise<string | null> {
+  const username = normalizeUsername(rawUsername);
+  if (!isValidUsername(username)) return "O nome de utilizador deve ter 3 a 30 caracteres: letras minúsculas, números, ponto, hífen ou _.";
+  if (password.length < 8) return "A password tem de ter pelo menos 8 caracteres.";
+
+  if (!isSupabaseConfigured) {
+    if (demoList().some((m) => m.username === username)) return "Já existe um utilizador com esse nome.";
+    writeStore(DEMO_KEY, [...demoList(), { id: `demo-${Date.now().toString(36)}`, username, allowed }]);
+    return null;
+  }
+
+  const supabase = createClient();
+  const { data: me } = await supabase.auth.getUser();
+  if (!me.user) return "A sessão terminou. Entra outra vez.";
+
+  // Cliente à parte, para criar a conta nova sem trocar a sessão de quem está a criar.
+  const temp = createSupabase(supabaseUrl!, supabaseAnonKey!, {
+    auth: { persistSession: false, autoRefreshToken: false, storageKey: "bcbase-new-member" },
+  });
+  const { data, error } = await temp.auth.signUp({ email: usernameToEmail(username), password, options: { data: { username } } });
+  if (error) return error.message.toLowerCase().includes("registered") ? "Já existe um utilizador com esse nome." : `Não foi possível criar a conta: ${error.message}`;
+  if (!data.user || !data.session) return "A conta foi criada mas precisa de confirmação por email. Desliga \"Confirm email\" no Supabase.";
+  await temp.from("profiles").insert({ user_id: data.user.id, username });
+  await temp.auth.signOut();
+
+  const { error: teamError } = await supabase
+    .from("team_members")
+    .insert({ member_id: data.user.id, owner_id: me.user.id, username, allowed });
+  if (teamError) return `A conta foi criada mas não foi possível dar-lhe acesso: ${teamError.message}`;
+  return null;
+}
+
+export async function updateMember(id: string, allowed: string[]): Promise<string | null> {
+  if (!isSupabaseConfigured) {
+    writeStore(DEMO_KEY, demoList().map((m) => (m.id === id ? { ...m, allowed } : m)));
+    return null;
+  }
+  const { error } = await createClient().from("team_members").update({ allowed }).eq("member_id", id);
+  return error ? error.message : null;
+}
+
+/** Tira o acesso: o utilizador deixa de conseguir ver os dados da conta. */
+export async function removeMember(id: string): Promise<string | null> {
+  if (!isSupabaseConfigured) {
+    writeStore(DEMO_KEY, demoList().filter((m) => m.id !== id));
+    return null;
+  }
+  const { error } = await createClient().from("team_members").update({ active: false, allowed: [] }).eq("member_id", id);
+  return error ? error.message : null;
+}
