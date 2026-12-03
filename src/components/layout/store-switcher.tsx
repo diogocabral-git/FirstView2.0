@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { AlertTriangle, Check, ChevronDown, Layers, Pencil, Plus, Store as StoreIcon, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -13,13 +13,24 @@ const activeFallback = () => "main";
 const SHARED_PAGES = ["/competitors", "/brands", "/tasks", "/users", "/approvals"];
 /** Páginas onde não há vista "Todas as lojas" (os dados são sempre de uma loja). */
 const NO_COMBINED = ["/product-feed"];
+const subscribeHash = (cb: () => void) => {
+  window.addEventListener("hashchange", cb);
+  const timer = window.setInterval(cb, 300);
+  return () => {
+    window.removeEventListener("hashchange", cb);
+    window.clearInterval(timer);
+  };
+};
 const isSharedPage = (path: string) => SHARED_PAGES.some((p) => path === p || path.startsWith(`${p}/`));
 
 /** Seletor de loja: escolher a loja ativa, adicionar e mudar o nome. */
 export function StoreSwitcher() {
   const mounted = useMounted();
   const pathname = usePathname();
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
   if (isSharedPage(pathname)) return null;
+  // Ecrã inicial das disputas: já mostra todas as lojas, por isso não há seletor.
+  if (pathname === "/disputes" && hash !== "loja") return null;
   if (!mounted) return <div className="h-8 w-44 rounded-lg border border-border bg-card" />;
   return <Switcher allowAll={!NO_COMBINED.some((p) => pathname === p || pathname.startsWith(`${p}/`))} />;
 }
