@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { readStoreFor, setActiveStore, STORES_KEY, useStore, useStoreTick, type Store } from "@/lib/store";
 import { FEED_SETTINGS_KEY, defaultFeedSettings, type FeedSettings } from "@/lib/product-feed";
@@ -77,16 +78,19 @@ function useStores() {
 }
 
 /** Grelha de cartões, um por loja. Ao escolher, a loja fica ativa e abre a lista (#loja). */
-function StoreCards({ title, subtitle, cta, cards }: { title: string; subtitle: string; cta: string; cards: CardData[] }) {
+function StoreCards({ title, subtitle, cta, cards, action }: { title: string; subtitle: string; cta: string; cards: CardData[]; action?: React.ReactNode }) {
   const open = (id: string) => {
     setActiveStore(id);
     goHash("loja");
   };
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        <p className="text-muted-foreground">{subtitle}</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">{title}</h1>
+          <p className="text-muted-foreground">{subtitle}</p>
+        </div>
+        {action}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         {cards.map((c) => (
@@ -152,7 +156,14 @@ export function StoreOverview({ config }: { config: CaseConfig }) {
       };
     });
   }, [tick, stores, config]);
-  return <StoreCards title={config.title} subtitle="Escolha uma loja para ver e registar as disputas." cta="Abrir disputas" cards={cards} />;
+  return <StoreCards title={config.title} subtitle="Escolha uma loja para ver e registar as disputas." cta="Abrir disputas"
+      cards={cards}
+      action={
+        <Link href="/disputes/horas" className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium hover:border-primary/60">
+          <Clock className="size-4" /> Horas de trabalho
+        </Link>
+      }
+    />;
 }
 
 /** Primeiro ecrã dos reembolsos: um cartão por loja com o resumo das disputas concluídas. */
