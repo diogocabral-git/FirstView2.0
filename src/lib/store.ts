@@ -142,6 +142,31 @@ export function setWriteHook(hook: WriteHook | null) {
   writeHook = hook;
 }
 
+type DeleteHook = (keys: string[]) => void;
+let deleteHook: DeleteHook | null = null;
+export function setDeleteHook(hook: DeleteHook | null) {
+  deleteHook = hook;
+}
+
+/** Apaga uma loja e todos os dados dela. Não apaga a última loja. */
+export function deleteStore(id: string) {
+  const raw = localStorage.getItem(STORES_KEY);
+  const list = raw ? (JSON.parse(raw) as Store[]) : [{ id: "main", name: "A minha loja" }];
+  const rest = list.filter((s) => s.id !== id);
+  if (!rest.length) return;
+  const keys = Object.keys(localStorage).filter((k) =>
+    id === "main" ? isScoped(k) && !k.startsWith("fv.v2.s.") : k.startsWith(`fv.v2.s.${id}.`),
+  );
+  for (const k of keys) localStorage.removeItem(k);
+  if (keys.length) deleteHook?.(keys);
+  const restRaw = JSON.stringify(rest);
+  localStorage.setItem(STORES_KEY, restRaw);
+  writeHook?.(STORES_KEY, restRaw);
+  cache.clear();
+  if (activeStoreId() === id) setActiveStore(rest[0].id);
+  else listeners.forEach((l) => l());
+}
+
 /** Substitui os dados locais pelos que vieram da base de dados. */
 export function hydrateStore(entries: { key: string; raw: string }[], clearFirst: boolean) {
   if (clearFirst) {

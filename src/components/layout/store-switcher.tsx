@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Check, ChevronDown, Layers, Pencil, Plus, Store as StoreIcon } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, Layers, Pencil, Plus, Store as StoreIcon, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ACTIVE_STORE_KEY, ALL_STORES, setActiveStore, STORES_KEY, useMounted, useStore, type Store } from "@/lib/store";
+import { ACTIVE_STORE_KEY, ALL_STORES, deleteStore, setActiveStore, STORES_KEY, useMounted, useStore, type Store } from "@/lib/store";
 
 const storesFallback = (): Store[] => [{ id: "main", name: "A minha loja" }];
 const activeFallback = () => "main";
@@ -28,6 +28,7 @@ function Switcher() {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<{ id: string; step: 1 | 2 } | null>(null);
   const [name, setName] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const all = active === ALL_STORES;
@@ -46,6 +47,7 @@ function Switcher() {
     setOpen(false);
     setAdding(false);
     setEditing(null);
+    setRemoving(null);
     setName("");
   }
 
@@ -90,7 +92,34 @@ function Switcher() {
           </button>
           <p className="mt-1 border-t border-border px-2.5 pb-1 pt-2 text-xs font-medium uppercase text-muted-foreground">Lojas</p>
           {stores.map((s) =>
-            editing === s.id ? (
+            removing?.id === s.id ? (
+              <div key={s.id} className="m-1 space-y-2 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-sm">
+                <p className="flex items-start gap-2 font-medium text-red-300">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  {removing.step === 1 ? `Apagar a loja "${s.name}"?` : "Tens mesmo a certeza?"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {removing.step === 1
+                    ? "Todos os dados desta loja (Profit Sheet, despesas, reembolsos, chargebacks, disputas, relatórios) vão ser apagados."
+                    : `Esta é a última confirmação. "${s.name}" e os dados dela vão ser apagados de vez e não dá para desfazer.`}
+                </p>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => {
+                      if (removing.step === 1) setRemoving({ id: s.id, step: 2 });
+                      else {
+                        deleteStore(s.id);
+                        close();
+                      }
+                    }}
+                    className={cn("rounded-md px-2.5 py-1 text-xs font-medium", removing.step === 1 ? "border border-red-500/50 text-red-300 hover:bg-red-500/20" : "bg-red-600 text-white hover:bg-red-500")}
+                  >
+                    {removing.step === 1 ? "Sim, continuar" : "Apagar definitivamente"}
+                  </button>
+                  <button onClick={() => setRemoving(null)} className="rounded-md px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted">Cancelar</button>
+                </div>
+              </div>
+            ) : editing === s.id ? (
               <form key={s.id} onSubmit={(e) => { e.preventDefault(); rename(s.id); }} className="flex gap-1.5 p-1">
                 <input autoFocus value={name} onChange={(e) => setName(e.target.value)} className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus:border-primary" />
                 <button className="rounded-md bg-primary px-2.5 text-sm font-medium text-primary-foreground">OK</button>
@@ -103,11 +132,20 @@ function Switcher() {
                 </button>
                 <button
                   aria-label={`Mudar o nome de ${s.name}`}
-                  onClick={() => { setEditing(s.id); setName(s.name); setAdding(false); }}
-                  className="mr-1 rounded p-1.5 text-muted-foreground hover:text-foreground md:opacity-0 md:group-hover:opacity-100"
+                  onClick={() => { setEditing(s.id); setName(s.name); setAdding(false); setRemoving(null); }}
+                  className="rounded p-1.5 text-muted-foreground hover:text-foreground md:opacity-0 md:group-hover:opacity-100"
                 >
                   <Pencil className="size-3.5" />
                 </button>
+                {stores.length > 1 && (
+                  <button
+                    aria-label={`Apagar ${s.name}`}
+                    onClick={() => { setRemoving({ id: s.id, step: 1 }); setEditing(null); setAdding(false); }}
+                    className="mr-1 rounded p-1.5 text-muted-foreground hover:text-red-400 md:opacity-0 md:group-hover:opacity-100"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                )}
               </div>
             ),
           )}

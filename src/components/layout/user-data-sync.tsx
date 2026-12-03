@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { hydrateStore, localEntries, setWriteHook } from "@/lib/store";
+import { hydrateStore, localEntries, setDeleteHook, setWriteHook } from "@/lib/store";
 
 // Com contas ligadas: carrega os dados do utilizador da base de dados para o browser
 // e envia para lá cada alteração. Sem Supabase configurado, a app fica em modo demo (só browser).
@@ -54,6 +54,10 @@ export function UserDataSync({ children }: { children: React.ReactNode }) {
         pending.set(key, raw);
         if (!timer) timer = setTimeout(flush, 400);
       });
+      setDeleteHook((keys) => {
+        for (const k of keys) pending.delete(k);
+        void supabase.from("user_data").delete().in("key", keys);
+      });
       setReady(true);
     })();
 
@@ -64,6 +68,7 @@ export function UserDataSync({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
       setWriteHook(null);
+      setDeleteHook(null);
       window.removeEventListener("beforeunload", onUnload);
     };
   }, []);
