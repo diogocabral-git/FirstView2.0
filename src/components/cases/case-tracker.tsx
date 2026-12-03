@@ -94,13 +94,21 @@ function blockedStatus(config: CaseConfig, approved: boolean, key: string) {
   if (!config.approval || approved) return false;
   return !config.statuses.find((s) => s.key === key)?.open;
 }
-function StatusOptions({ config, approved, current, dark = true }: { config: CaseConfig; approved: boolean; current: string; dark?: boolean }) {
+/** Ao escolher um estado de fecho: sem aprovação avisa e não deixa; com aprovação pede confirmação. */
+function confirmStatus(config: CaseConfig, approved: boolean, next: string) {
+  if (config.statuses.find((s) => s.key === next)?.open !== false) return true;
+  if (blockedStatus(config, approved, next)) {
+    window.alert("Aguarde pela aprovação do reembolso antes de concluir esta disputa.");
+    return false;
+  }
+  return window.confirm(`Confirmas que queres mudar o estado para "${config.statuses.find((s) => s.key === next)?.label}"?`);
+}
+function StatusOptions({ config, dark = true }: { config: CaseConfig; approved?: boolean; current?: string; dark?: boolean }) {
   return (
     <>
       {config.statuses.map((s) => {
-        const blocked = s.key !== current && blockedStatus(config, approved, s.key);
         return (
-          <option key={s.key} value={s.key} disabled={blocked} className={dark ? "bg-card text-foreground" : undefined}>
+          <option key={s.key} value={s.key} className={dark ? "bg-card text-foreground" : undefined}>
             {s.label}
           </option>
         );
@@ -134,7 +142,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const addLog = (id: string, kind: CaseLogEntry["kind"], text: string) =>
     setLog((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), { at: new Date().toISOString(), by: username, text, kind }] }));
   const changeStatus = (r: CaseRecord, next: string) => {
-    if (next === r.status || blockedStatus(config, approvalOf(config, r) === "approved", next)) return;
+    if (next === r.status || !confirmStatus(config, approvalOf(config, r) === "approved", next)) return;
     setRecords((prev) => prev.map((p) => (p.id === r.id ? { ...p, status: next } : p)));
     addLog(r.id, "status", `Estado: ${statusOf(r.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...r, status: next })}`);
   };
@@ -470,7 +478,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
           <Field label={`${config.amountLabel ?? "Valor"} (€)`} required><input inputMode="decimal" value={values.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className={inputCls} /></Field>
         )}
         <Field label="Estado">
-          <select value={values.status} onChange={(e) => set("status", e.target.value)} className={inputCls}>
+          <select value={values.status} onChange={(e) => { if (confirmStatus(config, formApproved, e.target.value)) set("status", e.target.value); }} className={inputCls}>
             <StatusOptions config={config} approved={formApproved} current={initial?.status ?? ""} dark={false} />
           </select>
         </Field>
@@ -707,7 +715,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
           entries={log[id] ?? []}
           statusOf={statusOf}
           onStatus={(next) => {
-            if (next === record.status || blockedStatus(config, approvalOf(config, record) === "approved", next)) return;
+            if (next === record.status || !confirmStatus(config, approvalOf(config, record) === "approved", next)) return;
             setRecords((prev) => prev.map((p) => (p.id === id ? { ...p, status: next } : p)));
             addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...record, status: next })}`);
           }}
