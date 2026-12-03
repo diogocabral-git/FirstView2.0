@@ -3,17 +3,17 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Lock, RotateCcw, ChevronLeft, ChevronRight, ExternalLink, MessageSquarePlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Lock, RotateCcw, ExternalLink, MessageSquarePlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useActiveStoreName, useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
 import { StoreOverview } from "@/components/cases/store-overview";
-import { addDays, dayShort, MONTHS_LONG, shiftMonth, todayInLisbon } from "@/lib/dates";
+import { addDays, dayShort, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
-import { daysInMonth, isoDate, sumDays } from "@/lib/profit-sheet";
+import { sumDays } from "@/lib/profit-sheet";
 import { APPROVAL_STATES, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
 import { useUsername } from "@/lib/supabase/use-username";
 import { askConfirm, askText, showNotice } from "@/components/ui/dialog";
-import { PeriodPicker, type DayRange } from "@/components/ui/period-picker";
+import { PeriodSelect, customLabel, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import { fmtMoney, fmtPct, parseNumber } from "@/components/profit-sheet/format";
 
 const toneClass: Record<Tone, string> = {
@@ -136,7 +136,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const tick = useStoreTick();
   const [records, setRecords] = useStore<CaseRecord[]>(config.storageKey, empty);
   useMigrate(config, records);
-  const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
+  const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>(config.noAllFilter ? "open" : "all");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CaseRecord | "new" | null>(null);
@@ -155,10 +155,9 @@ function Inner({ config }: { config: CaseConfig }) {
     addLog(r.id, "status", `Estado: ${statusOf(r.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...r, status: next })}`);
   };
 
-  const [range, setRange] = useState<DayRange>(null);
-  const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
-  const inPeriod = (date: string) => (range ? date >= range.from && date <= range.to : date.startsWith(prefix));
-  const monthRecords = records.filter((r) => r.date.startsWith(prefix));
+  const span = periodDates(period.range, today, period.custom);
+  const inPeriod = (date: string) => date >= span.from && date <= span.to;
+  const monthRecords = records.filter((r) => inPeriod(r.date));
   const statusOf = (key: string) => config.statuses.find((s) => s.key === key) ?? config.statuses[0];
   const openRecords = records.filter((r) => statusOf(r.status).open);
   const monthAmount = monthRecords.reduce((a, r) => a + r.amount, 0);
@@ -170,8 +169,8 @@ function Inner({ config }: { config: CaseConfig }) {
 
   const gross = useMemo(() => {
     void tick;
-    return sumDays(getDays(isoDate(ym.y, ym.m, 1), isoDate(ym.y, ym.m, daysInMonth(ym.y, ym.m))), getFeeSettings()).gross;
-  }, [tick, ym]);
+    return sumDays(getDays(span.from, span.to), getFeeSettings()).gross;
+  }, [tick, span.from, span.to]);
 
   const dueSoon = config.deadlineField
     ? openRecords.filter((r) => {
@@ -215,13 +214,7 @@ function Inner({ config }: { config: CaseConfig }) {
           <p className="text-muted-foreground">{config.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-lg border border-border bg-card">
-            <button aria-label="Mês anterior" onClick={() => { setYm(shiftMonth(ym.y, ym.m, -1)); setRange(null); }} className="p-2 text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /></button>
-            <div className="border-x border-border">
-              <PeriodPicker value={ym} range={range} today={today} onChange={(v, r) => { setYm(v); setRange(r); }} />
-            </div>
-            <button aria-label="Mês seguinte" onClick={() => { setYm(shiftMonth(ym.y, ym.m, 1)); setRange(null); }} className="p-2 text-muted-foreground hover:text-foreground"><ChevronRight className="size-4" /></button>
-          </div>
+          <PeriodSelect value={period} today={today} onChange={setPeriod} allowFuture />
           <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
             <Plus className="size-4" /> {config.newLabel}
           </button>
@@ -267,7 +260,7 @@ function Inner({ config }: { config: CaseConfig }) {
 
       {!config.hideStats && (
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label={`${amountLabel} este mês`} value={money(monthAmount)} sub={`${monthRecords.length} ${config.item}${monthRecords.length === 1 ? "" : "s"}${fees ? ` · ${money(fees)} em taxas` : ""}${refunded ? ` · ${money(refunded)} reembolsado` : ""}`} />
+        <Stat label={`${amountLabel} no período`} value={money(monthAmount)} sub={`${monthRecords.length} ${config.item}${monthRecords.length === 1 ? "" : "s"}${fees ? ` · ${money(fees)} em taxas` : ""}${refunded ? ` · ${money(refunded)} reembolsado` : ""}`} />
         {config.rateLabel ? (
           <Stat label={config.rateLabel} value={gross ? fmtPct((monthAmount / gross) * 100) : "—"} sub={gross ? `sobre ${fmtMoney(gross)} de receita bruta` : "precisa da receita da Profit Sheet"} />
         ) : (
@@ -281,7 +274,7 @@ function Inner({ config }: { config: CaseConfig }) {
         {config.winRate ? (
           <Stat label="Taxa de vitória" value={decided.length ? fmtPct((wins / decided.length) * 100) : "—"} sub={`${wins} ganhos de ${decided.length} decididos`} />
         ) : (
-          <Stat label="Motivo principal" value={reasons[0]?.label ?? "—"} sub={reasons[0] ? `${reasons[0].count} · ${money(reasons[0].amount)}` : "sem registos este mês"} />
+          <Stat label="Motivo principal" value={reasons[0]?.label ?? "—"} sub={reasons[0] ? `${reasons[0].count} · ${money(reasons[0].amount)}` : "sem registos no período"} />
         )}
       </section>
       )}
@@ -369,7 +362,7 @@ function Inner({ config }: { config: CaseConfig }) {
                 {visible.length === 0 && (
                   <tr>
                     <td colSpan={tableFields.length + (config.approval ? 4 : 3)} className="px-4 py-12 text-center text-muted-foreground">
-                      Ainda não há {config.item}s {statusFilter === "all" ? "neste mês" : "com este filtro"}.{" "}
+                      Ainda não há {config.item}s {statusFilter === "all" ? "neste período" : "com este filtro"}.{" "}
                       <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar</button>
                     </td>
                   </tr>
@@ -418,7 +411,7 @@ function Inner({ config }: { config: CaseConfig }) {
         {showReasons && (
           <div className="rounded-xl border border-border bg-card p-5">
             <h3 className="font-semibold">Por {reasonField?.label.toLowerCase()}</h3>
-            <p className="text-xs text-muted-foreground">{MONTHS_LONG[ym.m]} {ym.y}</p>
+            <p className="text-xs text-muted-foreground">{customLabel(span)}</p>
             <ul className="mt-4 space-y-3 text-sm">
               {reasons.map((r) => (
                 <li key={r.label}>

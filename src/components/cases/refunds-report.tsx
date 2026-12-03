@@ -4,15 +4,14 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ArrowLeft, BarChart3, ChevronLeft, ChevronRight, ListChecks } from "lucide-react";
+import { ArrowLeft, BarChart3, ListChecks } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useActiveStoreName, useMounted, useStore } from "@/lib/store";
-import { dayShort, shiftMonth, todayInLisbon } from "@/lib/dates";
-import { daysInMonth, isoDate } from "@/lib/profit-sheet";
+import { dayShort, todayInLisbon } from "@/lib/dates";
 import { caseConfigs, logKey, outcomeOf, refundPctOf, type CaseLog, type CaseRecord } from "@/lib/cases";
 import { caseHref, curOf, fmtCur, fmtPercent, goHash, subscribeHash } from "@/components/cases/case-tracker";
 import { RefundsStores } from "@/components/cases/store-overview";
-import { PeriodPicker, type DayRange } from "@/components/ui/period-picker";
+import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 
 const config = caseConfigs.disputes;
 const noCases = (): CaseRecord[] => [];
@@ -73,11 +72,10 @@ function Report() {
   const storeName = useActiveStoreName();
   const [records] = useStore<CaseRecord[]>(config.storageKey, noCases);
   const [log] = useStore<CaseLog>(logKey(config), noLog);
-  const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
-  const [range, setRange] = useState<DayRange>(null);
+  const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
   const [view, setView] = useState<"summary" | "cases">("summary");
-  const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
-  const inPeriod = (date: string) => (range ? date >= range.from && date <= range.to : date.startsWith(prefix));
+  const span = periodDates(period.range, today, period.custom);
+  const inPeriod = (date: string) => date >= span.from && date <= span.to;
 
   const rows = useMemo(() => concludedRows(records, log), [records, log]);
 
@@ -98,8 +96,7 @@ function Report() {
 
   // Reembolsado por dia do período escolhido.
   const days = (() => {
-    const from = range?.from ?? isoDate(ym.y, ym.m, 1);
-    const to = range?.to ?? isoDate(ym.y, ym.m, daysInMonth(ym.y, ym.m));
+    const { from, to } = span;
     const out: { key: string; label: string; value: number; count: number }[] = [];
     for (let d = new Date(`${from}T12:00:00Z`); d.toISOString().slice(0, 10) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
       const key = d.toISOString().slice(0, 10);
@@ -137,13 +134,7 @@ function Report() {
           >
             {view === "cases" ? <><BarChart3 className="size-4" /> Ver resumo</> : <><ListChecks className="size-4" /> Casos concluídos ({visible.length})</>}
           </button>
-        <div className="flex items-center rounded-lg border border-border bg-card">
-          <button aria-label="Mês anterior" onClick={() => { setYm(shiftMonth(ym.y, ym.m, -1)); setRange(null); }} className="p-2 text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /></button>
-          <div className="border-x border-border">
-            <PeriodPicker value={ym} range={range} today={today} onChange={(v, r) => { setYm(v); setRange(r); }} />
-          </div>
-          <button aria-label="Mês seguinte" onClick={() => { setYm(shiftMonth(ym.y, ym.m, 1)); setRange(null); }} className="p-2 text-muted-foreground hover:text-foreground"><ChevronRight className="size-4" /></button>
-        </div>
+        <PeriodSelect value={period} today={today} onChange={setPeriod} />
         </div>
       </div>
 

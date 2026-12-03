@@ -1,16 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Briefcase, ChevronLeft, ChevronRight, Plus, Repeat, Sparkles, User, Users, X } from "lucide-react";
+import { Briefcase, Plus, Repeat, Sparkles, User, Users, X } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn, formatCurrency } from "@/lib/utils";
 import { useMounted, useStore } from "@/lib/store";
-import { MONTHS_LONG, MONTHS_SHORT, shiftMonth, todayInLisbon } from "@/lib/dates";
+import { addDays, MONTHS_LONG, MONTHS_SHORT, shiftMonth, todayInLisbon } from "@/lib/dates";
+import { PeriodSelect, customLabel, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import {
   EXPENSES_KEY, expenseCategories, initialExpenses, initialSubscriptions, monthExpenses, subscriptionChargeInMonth, SUBSCRIPTIONS_KEY,
   type Expense, type ExpenseCategory, type Subscription,
 } from "@/lib/expenses";
-import { isoDate } from "@/lib/profit-sheet";
 
 const icons: Record<ExpenseCategory, React.ElementType> = { operations: Briefcase, team: Users, personal: User, extra: Sparkles };
 const money = (v: number) => new Intl.NumberFormat("pt-PT", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(v);
@@ -22,9 +22,25 @@ export function ExpensesPage() {
   return <ExpensesInner />;
 }
 
+/** Meses (ano, mês) que tocam no intervalo. */
+function monthsBetween(from: string, to: string) {
+  const out: { y: number; m: number }[] = [];
+  let y = Number(from.slice(0, 4));
+  let m = Number(from.slice(5, 7)) - 1;
+  const end = to.slice(0, 7);
+  while (`${y}-${String(m + 1).padStart(2, "0")}` <= end) {
+    out.push({ y, m });
+    m++;
+    if (m === 12) { m = 0; y++; }
+  }
+  return out;
+}
+
 function ExpensesInner() {
   const [today] = useState(todayInLisbon);
-  const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
+  const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
+  const span = periodDates(period.range, today, period.custom);
+  const ym = { y: Number(span.to.slice(0, 4)), m: Number(span.to.slice(5, 7)) - 1 };
   const expFallback = useMemo(() => initialExpenses, []);
   const subFallback = useMemo(() => initialSubscriptions, []);
   const [expenses, setExpenses] = useStore<Expense[]>(EXPENSES_KEY, expFallback);
@@ -32,10 +48,21 @@ function ExpensesInner() {
   const [adding, setAdding] = useState<ExpenseCategory | null>(null);
   const [addingSub, setAddingSub] = useState(false);
 
-  const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
-  const monthItems = expenses.filter((e) => e.date.startsWith(prefix));
-  const activeSubs = subs.filter((s) => subscriptionChargeInMonth(s, ym.y, ym.m) > 0 || (s.cycle === "yearly" && !s.endDate));
-  const { byCategory, total } = monthExpenses(expenses, subs, ym.y, ym.m);
+  const inSpan = (d: string) => d >= span.from && d <= span.to;
+  const monthItems = expenses.filter((e) => inSpan(e.date));
+  // Subscrições: contam em cada mês do período (cobrança do mês inteiro).
+  const chargeIn = (sub: Subscription, from: string, to: string) => monthsBetween(from, to).reduce((a, { y, m }) => a + subscriptionChargeInMonth(sub, y, m), 0);
+  const subCharge = (sub: Subscription) => chargeIn(sub, span.from, span.to);
+  const activeSubs = subs.filter((s) => subCharge(s) > 0 || (s.cycle === "yearly" && !s.endDate));
+  const totalsFor = (from: string, to: string) => {
+    const byCategory: Record<ExpenseCategory, number> = { operations: 0, team: 0, personal: 0, extra: 0 };
+    for (const e of expenses) if (e.date >= from && e.date <= to) byCategory[e.category] += e.amount;
+    for (const sub of subs) byCategory[sub.category] += chargeIn(sub, from, to);
+    return { byCategory, total: Object.values(byCategory).reduce((a, b) => a + b, 0) };
+  };
+  const { byCategory, total } = totalsFor(span.from, span.to);
+  const spanLen = Math.round((Date.parse(`${span.to}T12:00:00Z`) - Date.parse(`${span.from}T12:00:00Z`)) / 864e5) + 1;
+  const prevPeriodTotal = totalsFor(addDays(span.from, -spanLen), addDays(span.from, -1)).total;
   const monthlySubs = subs.filter((s) => !s.endDate).reduce((a, s) => a + (s.cycle === "monthly" ? s.amount : s.amount / 12), 0);
 
   const history = Array.from({ length: 12 }, (_, i) => {
@@ -45,8 +72,7 @@ function ExpensesInner() {
   const withData = history.filter((h) => h.total > 0);
   const priciest = withData.reduce((a, b) => (b.total > a.total ? b : a), { label: "—", total: 0 });
   const avg = withData.length ? withData.reduce((a, b) => a + b.total, 0) / withData.length : 0;
-  const prevTotal = history[10].total;
-  const change = prevTotal ? ((total - prevTotal) / prevTotal) * 100 : null;
+  const change = prevPeriodTotal ? ((total - prevPeriodTotal) / prevPeriodTotal) * 100 : null;
 
   return (
     <div className="space-y-6">
@@ -55,20 +81,16 @@ function ExpensesInner() {
           <h1 className="text-2xl font-semibold">Despesas</h1>
           <p className="text-muted-foreground">O que sai, por categoria e por loja. Entra no cálculo do lucro.</p>
         </div>
-        <div className="flex items-center rounded-lg border border-border bg-card">
-          <button aria-label="Mês anterior" onClick={() => setYm(shiftMonth(ym.y, ym.m, -1))} className="p-2 text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /></button>
-          <span className="border-x border-border px-4 py-1.5 text-sm font-medium">{MONTHS_LONG[ym.m]} {ym.y}</span>
-          <button aria-label="Mês seguinte" onClick={() => setYm(shiftMonth(ym.y, ym.m, 1))} className="p-2 text-muted-foreground hover:text-foreground"><ChevronRight className="size-4" /></button>
-        </div>
+        <PeriodSelect value={period} today={today} onChange={setPeriod} allowFuture />
       </div>
 
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Despesas de {MONTHS_LONG[ym.m]} {ym.y} · {money(total)}</p>
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Despesas · {period.range === "month" ? `${MONTHS_LONG[ym.m]} ${ym.y}` : customLabel(span)} · {money(total)}</p>
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {expenseCategories.map((c) => {
           const Icon = icons[c.key];
           const items = monthItems.filter((e) => e.category === c.key);
-          const subItems = subs.filter((s) => s.category === c.key && subscriptionChargeInMonth(s, ym.y, ym.m) > 0);
+          const subItems = subs.filter((s) => s.category === c.key && subCharge(s) > 0);
           const value = byCategory[c.key];
           const share = total ? Math.round((value / total) * 100) : 0;
           return (
@@ -90,7 +112,7 @@ function ExpensesInner() {
                 {subItems.map((s) => (
                   <li key={s.id} className="flex items-center justify-between px-4 py-2.5">
                     <span className="flex items-center gap-2">{s.name} <Repeat className="size-3 text-muted-foreground" aria-label="Subscrição" /></span>
-                    <span className="tabular-nums">{money(subscriptionChargeInMonth(s, ym.y, ym.m))}</span>
+                    <span className="tabular-nums">{money(subCharge(s))}</span>
                   </li>
                 ))}
                 {items.map((e) => (
@@ -110,7 +132,7 @@ function ExpensesInner() {
               </ul>
               {adding === c.key ? (
                 <ExpenseForm
-                  defaultDate={today.startsWith(prefix) ? today : isoDate(ym.y, ym.m, 1)}
+                  defaultDate={inSpan(today) ? today : span.from}
                   onCancel={() => setAdding(null)}
                   onSave={(e) => {
                     setExpenses((prev) => [...prev, { ...e, id: uid(), category: c.key }]);
@@ -182,7 +204,7 @@ function ExpensesInner() {
             <span className="text-3xl font-semibold tabular-nums">{money(total)}</span>
             {change !== null && (
               <span className={cn("text-sm", change > 0 ? "text-red-400" : "text-emerald-400")}>
-                {change > 0 ? "+" : ""}{change.toFixed(1).replace(".", ",")}% vs mês anterior
+                {change > 0 ? "+" : ""}{change.toFixed(1).replace(".", ",")}% vs período anterior
               </span>
             )}
           </div>

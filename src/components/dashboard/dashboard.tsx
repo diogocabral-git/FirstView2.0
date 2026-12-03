@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Check, ChevronDown } from "lucide-react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -15,14 +14,7 @@ import { fmtMoney, fmtPct, fmtX } from "@/components/profit-sheet/format";
 import { Greeting } from "./greeting";
 import { CommandCenter } from "./command-center";
 
-type Range = "month" | "7" | "30" | "90" | "custom";
-type Custom = { from: string; to: string };
-const ranges: { key: Range; label: string }[] = [
-  { key: "month", label: "Este mês" },
-  { key: "7", label: "7 dias" },
-  { key: "30", label: "30 dias" },
-  { key: "90", label: "90 dias" },
-];
+import { RangePicker, customLabel, type Custom, type Range } from "@/components/ui/range-picker";
 
 const tooltipStyle = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" };
 const axisTick = { fill: "var(--muted-foreground)", fontSize: 11 };
@@ -64,8 +56,6 @@ function DashboardInner() {
   );
 }
 
-const shortDate = (iso: string) => `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}/${iso.slice(2, 4)}`;
-const customLabel = (c: Custom) => (c.from === c.to ? shortDate(c.from) : `${shortDate(c.from)} – ${shortDate(c.to)}`);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000) + 1;
 
 function rangeDates(range: Range, today: string, custom: Custom) {
@@ -393,90 +383,3 @@ function Kpi({ label, value, delta, sub, unit = "%" }: { label: string; value: s
   );
 }
 
-function RangePicker(props: { range: Range; custom: Custom; today: string; onChange: (r: Range, c?: Custom) => void }) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Custom>(props.custom);
-  const [single, setSingle] = useState(props.custom.from === props.custom.to);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
-
-  const label = props.range === "custom" ? customLabel(props.custom) : ranges.find((r) => r.key === props.range)?.label;
-  const valid = !!draft.from && (single || (!!draft.to && draft.from <= draft.to));
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => {
-          setDraft(props.custom);
-          setSingle(props.custom.from === props.custom.to);
-          setOpen((o) => !o);
-        }}
-        className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted"
-      >
-        <CalendarDays className="size-4 text-muted-foreground" />
-        {label}
-        <ChevronDown className="size-4 text-muted-foreground" />
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-border bg-card p-1.5 shadow-xl">
-          {ranges.map((r) => (
-            <button
-              key={r.key}
-              onClick={() => {
-                props.onChange(r.key);
-                setOpen(false);
-              }}
-              className={cn("flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted", props.range === r.key && "bg-muted")}
-            >
-              <Check className={cn("size-4 text-primary", props.range !== r.key && "invisible")} />
-              {r.label}
-            </button>
-          ))}
-          <div className="mt-1 space-y-2 border-t border-border p-2.5">
-            <p className="flex items-center gap-2 text-sm font-medium">
-              <Check className={cn("size-4 text-primary", props.range !== "custom" && "invisible")} />
-              Data personalizada
-            </p>
-            <div className="flex rounded-md border border-border p-0.5 text-xs">
-              {[["Um dia", true], ["Intervalo", false]].map(([l, v]) => (
-                <button key={String(l)} onClick={() => setSingle(v as boolean)} className={cn("flex-1 rounded px-2 py-1", single === v ? "bg-muted font-medium" : "text-muted-foreground")}>
-                  {l}
-                </button>
-              ))}
-            </div>
-            <div className={cn("grid gap-2", !single && "grid-cols-2")}>
-              <label className="text-xs text-muted-foreground">
-                {single ? "Dia" : "De"}
-                <input type="date" value={draft.from} max={props.today} onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground" />
-              </label>
-              {!single && (
-                <label className="text-xs text-muted-foreground">
-                  Até
-                  <input type="date" value={draft.to} max={props.today} onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))} className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground" />
-                </label>
-              )}
-            </div>
-            <button
-              disabled={!valid}
-              onClick={() => {
-                props.onChange("custom", single ? { from: draft.from, to: draft.from } : draft);
-                setOpen(false);
-              }}
-              className="w-full rounded-md bg-primary py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-40"
-            >
-              Aplicar
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}

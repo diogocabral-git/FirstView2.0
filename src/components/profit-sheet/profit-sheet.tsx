@@ -2,18 +2,19 @@
 
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Share2, StickyNote } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Share2, StickyNote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-  computeDay, daysInMonth, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays, weekday,
+  computeDay, daysInMonth, isoDate, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays, weekday,
   type Averages, type DayInput, type DayResult, type FeeSettings, type Totals,
 } from "@/lib/profit-sheet";
-import { ACTIVE_STORE_KEY, ALL_STORES, readStore, useActiveStoreName, useMounted, useStore, writeStore } from "@/lib/store";
+import { ACTIVE_STORE_KEY, ALL_STORES, readStore, useActiveStoreName, useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
 import { goHash, subscribeHash } from "@/components/cases/case-tracker";
 import { ProfitStores } from "./profit-stores";
-import { todayInLisbon } from "@/lib/dates";
+import { addDays, todayInLisbon } from "@/lib/dates";
 import { FeesDialog } from "./fees-dialog";
-import { MonthPicker } from "@/components/ui/month-picker";
+import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
+import { getDays } from "@/lib/data";
 import { decodeShare, encodeShare, type SharePayload } from "./share";
 import { EditableCell, type Source } from "./editable-cell";
 import { ProfitSummary } from "./summary";
@@ -139,11 +140,19 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   const allStores = !shared && activeStore === ALL_STORES;
   const readOnly = !!shared || allStores;
   const [today] = useState(todayInLisbon);
-  const [ym, setYm] = useState(() =>
-    shared ? { y: shared.y, m: shared.m } : (consumeImport() ?? { y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }),
-  );
-  const monthFallback = useMemo(() => () => blankMonth(ym.y, ym.m), [ym]);
-  const [storedDays, setDays] = useStore<DayInput[]>(monthStorageKey(ym.y, ym.m), monthFallback);
+  const [period, setPeriod] = useState<Period>(() => {
+    const imp = shared ? null : consumeImport();
+    if (!imp) return initialPeriod(today);
+    return { range: "custom", custom: { from: isoDate(imp.y, imp.m, 1), to: isoDate(imp.y, imp.m, daysInMonth(imp.y, imp.m)) } };
+  });
+  const span = shared ? { from: isoDate(shared.y, shared.m, 1), to: isoDate(shared.y, shared.m, daysInMonth(shared.y, shared.m)) } : periodDates(period.range, today, period.custom);
+  const ym = { y: Number(span.from.slice(0, 4)), m: Number(span.from.slice(5, 7)) - 1 };
+  const tick = useStoreTick();
+  // Dias do período, de um ou mais meses (cada mês fica guardado à parte).
+  const storedDays = useMemo(() => {
+    void tick;
+    return getDays(span.from, span.to);
+  }, [tick, span.from, span.to]);
   const [storedFees, setFeesState] = useStore<FeeSettings>(FEES_KEY, feesFallback);
   const days = shared ? shared.days : storedDays;
   const fees = shared ? shared.fees : storedFees;
@@ -154,17 +163,14 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   const [openNote, setOpenNote] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  const totalDays = daysInMonth(ym.y, ym.m);
+  const totalDays = days.length;
 
-  function goMonth(delta: number) {
-    const d = new Date(Date.UTC(ym.y, ym.m + delta, 1));
-    const next = { y: d.getUTCFullYear(), m: d.getUTCMonth() };
-    setYm(next);
-    setFilter("all");
-  }
 
   function updateDay(date: string, patch: Partial<DayInput>) {
-    setDays((prev) => prev.map((d) => (d.date === date ? { ...d, ...patch } : d)));
+    const y = Number(date.slice(0, 4));
+    const m = Number(date.slice(5, 7)) - 1;
+    const key = monthStorageKey(y, m);
+    writeStore(key, readStore<DayInput[]>(key, () => blankMonth(y, m)).map((d) => (d.date === date ? { ...d, ...patch } : d)));
   }
 
   function setFees(patch: Partial<FeeSettings>) {
@@ -181,12 +187,13 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   const currentFees = feesFor(fees, days.findLast((d) => isTracked(d))?.date ?? today);
   const totals = useMemo(() => sumDays(days, fees), [days, fees]);
   const monthAvg = useMemo(() => averageDays(days, fees), [days, fees]);
+  // Comparação: o mesmo número de dias logo antes do período.
   const previous = useMemo(() => {
-    const d = new Date(Date.UTC(ym.y, ym.m - 1, 1));
-    const key = monthStorageKey(d.getUTCFullYear(), d.getUTCMonth());
-    const all = readStore<DayInput[]>(key, () => blankMonth(d.getUTCFullYear(), d.getUTCMonth()));
-    return sumDays(all.slice(0, Math.max(totals.days, 1)), fees);
-  }, [ym, totals.days, fees]);
+    void tick;
+    const len = days.length || 1;
+    const prev = getDays(addDays(span.from, -len), addDays(span.from, -1));
+    return sumDays(prev.slice(0, Math.max(totals.days, 1)), fees);
+  }, [tick, span.from, days.length, totals.days, fees]);
 
   const breakEven = useMemo(() => {
     if (!totals.adSpend) return null;
@@ -236,12 +243,7 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   }
 
   function goToday() {
-    const isCurrent = today.startsWith(`${ym.y}-${String(ym.m + 1).padStart(2, "0")}`);
-    if (!isCurrent) {
-      const y = Number(today.slice(0, 4));
-      const m = Number(today.slice(5, 7)) - 1;
-      setYm({ y, m });
-    }
+    if (today < span.from || today > span.to) setPeriod(initialPeriod(today));
     setFilter("all");
     requestAnimationFrame(() =>
       document.getElementById(`day-${today}`)?.scrollIntoView({ behavior: "smooth", block: "center" }),
@@ -260,25 +262,11 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
           )}
         <h1 className="text-2xl font-semibold">Profit Sheet{!shared && <span className="text-muted-foreground"> · {storeName}</span>}{readOnly && <span className="ml-2 text-base font-normal text-muted-foreground">· só leitura</span>}</h1>
         </div>
-        <div className={cn("flex items-center rounded-lg border border-border bg-card", !!shared && "pointer-events-none [&>button]:invisible")}>
-          <button aria-label="Mês anterior" onClick={() => goMonth(-1)} className="p-2 text-muted-foreground hover:text-foreground">
-            <ChevronLeft className="size-4" />
-          </button>
-          <div className="border-x border-border">
-            <MonthPicker
-              value={ym}
-              disabled={!!shared}
-              label={monthLabel.format(new Date(Date.UTC(ym.y, ym.m, 1))).replace(/^./, (c) => c.toUpperCase())}
-              onChange={(v) => {
-                setYm(v);
-                setFilter("all");
-              }}
-            />
-          </div>
-          <button aria-label="Mês seguinte" onClick={() => goMonth(1)} className="p-2 text-muted-foreground hover:text-foreground">
-            <ChevronRight className="size-4" />
-          </button>
-        </div>
+        {shared ? (
+          <span className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium">{monthLabel.format(new Date(Date.UTC(ym.y, ym.m, 1))).replace(/^./, (c) => c.toUpperCase())}</span>
+        ) : (
+          <PeriodSelect value={period} today={today} allowFuture onChange={(p) => { setPeriod(p); setFilter("all"); }} />
+        )}
       </div>
 
       <ProfitSummary current={totals} previous={previous} daysInMonth={totalDays} />

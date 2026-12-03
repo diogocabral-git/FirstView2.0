@@ -2,13 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMounted, useStore } from "@/lib/store";
-import { shiftMonth, todayInLisbon, weekdayShort } from "@/lib/dates";
-import { daysInMonth, isoDate } from "@/lib/profit-sheet";
+import { addDays, todayInLisbon, weekdayShort } from "@/lib/dates";
 import { useUsername } from "@/lib/supabase/use-username";
-import { MonthPicker } from "@/components/ui/month-picker";
+import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import { parseNumber } from "@/components/profit-sheet/format";
 
 /** Registo de horas da equipa de apoio (partilhado por todas as lojas). */
@@ -43,8 +42,10 @@ function Inner() {
   const [today] = useState(todayInLisbon);
   const [log, setLog] = useStore<WorkLog>(WORK_HOURS_KEY, emptyLog);
   const username = useUsername();
-  const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
-  const dates = Array.from({ length: daysInMonth(ym.y, ym.m) }, (_, i) => isoDate(ym.y, ym.m, i + 1));
+  const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
+  const span = periodDates(period.range, today, period.custom);
+  const dates: string[] = [];
+  for (let d = span.from; d <= span.to; d = addDays(d, 1)) dates.push(d);
 
   const amountOf = (d: Day | undefined) => (d?.amount != null ? d.amount : d?.minutes && log.rate ? (d.minutes / 60) * log.rate : 0);
   const totalMin = dates.reduce((a, d) => a + (log.days[d]?.minutes ?? 0), 0);
@@ -71,16 +72,12 @@ function Inner() {
           <h1 className="text-2xl font-semibold">Horas de trabalho</h1>
           <p className="text-muted-foreground">Registo diário das horas trabalhadas no apoio ao cliente.</p>
         </div>
-        <div className="flex items-center rounded-lg border border-border bg-card">
-          <button aria-label="Mês anterior" onClick={() => setYm(shiftMonth(ym.y, ym.m, -1))} className="p-2 text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /></button>
-          <div className="border-x border-border"><MonthPicker value={ym} onChange={setYm} /></div>
-          <button aria-label="Mês seguinte" onClick={() => setYm(shiftMonth(ym.y, ym.m, 1))} className="p-2 text-muted-foreground hover:text-foreground"><ChevronRight className="size-4" /></button>
-        </div>
+        <PeriodSelect value={period} today={today} onChange={setPeriod} allowFuture />
       </div>
 
       <section className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Horas no mês" value={fmtHours(totalMin)} sub={`${workedDays} dia${workedDays === 1 ? "" : "s"} com horas`} />
-        <Stat label="Valor do mês" value={money(totalAmount)} sub={log.rate ? `${money(log.rate)} por hora` : "valores escritos à mão"} />
+        <Stat label="Horas no período" value={fmtHours(totalMin)} sub={`${workedDays} dia${workedDays === 1 ? "" : "s"} com horas`} />
+        <Stat label="Valor do período" value={money(totalAmount)} sub={log.rate ? `${money(log.rate)} por hora` : "valores escritos à mão"} />
         <div className="rounded-xl border border-border bg-card p-5">
           <label htmlFor="rate" className="text-sm text-muted-foreground">Valor por hora</label>
           <div className="mt-1 flex items-center gap-2">
@@ -163,7 +160,7 @@ function Inner() {
           </tbody>
           <tfoot>
             <tr className="bg-muted/40 font-semibold">
-              <td className="px-4 py-3">Total do mês</td>
+              <td className="px-4 py-3">Total do período</td>
               <td className="px-4 py-3 tabular-nums">{fmtHours(totalMin)}</td>
               <td className="px-4 py-3 tabular-nums">{money(totalAmount)}</td>
               <td />
