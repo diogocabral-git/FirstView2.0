@@ -2,10 +2,9 @@
 
 import { createContext, useContext, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Archive, ArchiveRestore, ChevronLeft, Eye, ExternalLink, Pencil, Plus, Search, Store as StoreIcon, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronLeft, ExternalLink, Pencil, Plus, Search, Store as StoreIcon, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BRAND_COMPANIES_KEY, BRAND_STORES_KEY, COMPANIES_KEY, useMounted, useStore, type Company } from "@/lib/store";
-import { dayShort, todayInLisbon } from "@/lib/dates";
 
 type WatchedProduct = { id: string; name: string; url: string; price: number | null };
 type WatchedCollection = { id: string; name: string; url: string };
@@ -85,7 +84,6 @@ export function Competitors({ kind = "competitors" }: { kind?: Kind }) {
 const companiesFallback = (): Company[] => [];
 const NO_COMPANY = "sem-empresa";
 
-const staleDate = (today: string) => new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10);
 
 /** Lista de concorrentes de uma empresa (as lojas sem empresa ficam em "Sem empresa"). */
 function useCompanyData() {
@@ -103,7 +101,6 @@ function useCompanyData() {
 
 function Inner() {
   const cfg = useCfg();
-  const [today] = useState(todayInLisbon);
   const { setCompanies, setList, storesOf, all } = useCompanyData();
   const [editing, setEditing] = useState<Company | "new" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -163,7 +160,6 @@ function Inner() {
               key={c.id}
               c={c}
               stores={storesOf(c.id)}
-              today={today}
               onEdit={c.id === NO_COMPANY ? undefined : () => setEditing(c)}
               onArchive={c.id === NO_COMPANY ? undefined : () => updateCompany(c.id, { archived: !c.archived })}
               onDelete={c.id === NO_COMPANY ? undefined : () => {
@@ -190,16 +186,14 @@ function Logo({ name, url }: { name: string; url?: string }) {
   );
 }
 
-function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
+function CompanyCard({ c, stores, onEdit, onArchive, onDelete }: {
   c: Company;
   stores: Competitor[];
-  today: string;
   onEdit?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
 }) {
   const following = stores.filter((s) => !s.archived);
-  const stale = following.filter((s) => !s.lastChecked || s.lastChecked < staleDate(today)).length;
   const link = `${useCfg().base}/empresa#${c.id}`;
   return (
     <div className="flex flex-col rounded-xl border border-border bg-card transition-colors hover:border-primary/50">
@@ -233,7 +227,6 @@ function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
           {c.niche && <span className="rounded bg-muted px-2 py-0.5 text-xs">{c.niche}</span>}
           {c.country && <span className="rounded bg-muted px-2 py-0.5 text-xs">{c.country}</span>}
           <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">{following.length === 1 ? "1 loja" : `${following.length} lojas`}</span>
-          {stale > 0 && <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-400">{stale} por ver há +7 dias</span>}
         </div>
         {c.notes && <p className="line-clamp-2 whitespace-pre-wrap text-muted-foreground">{c.notes}</p>}
         <div className="flex flex-wrap gap-2">
@@ -367,7 +360,6 @@ export function CompanyPage({ kind = "competitors" }: { kind?: Kind }) {
 }
 
 function CompanyInner({ id }: { id: string }) {
-  const [today] = useState(todayInLisbon);
   const { companies, setCompanies, setList, storesOf, all } = useCompanyData();
   const company = all.find((c) => c.id === id);
   const [editing, setEditing] = useState<Competitor | "new" | null>(null);
@@ -389,7 +381,6 @@ function CompanyInner({ id }: { id: string }) {
     .filter((c) => c.archived === showArchived)
     .filter((c) => !query || `${c.name} ${c.url} ${c.niche} ${c.country}`.toLowerCase().includes(query.toLowerCase()));
   const activeCount = stores.filter((c) => !c.archived).length;
-  const stale = stores.filter((c) => !c.archived && (!c.lastChecked || c.lastChecked < staleDate(today))).length;
   const update = (sid: string, patch: Partial<Competitor>) => setList((prev) => prev.map((c) => (c.id === sid ? { ...c, ...patch } : c)));
   const real = company.id !== NO_COMPANY;
 
@@ -452,7 +443,6 @@ function CompanyInner({ id }: { id: string }) {
           <button onClick={() => setShowArchived(true)} className={cn("rounded-md px-3 py-1.5", showArchived ? "bg-muted font-medium" : "text-muted-foreground")}>Arquivadas ({stores.length - activeCount})</button>
         </div>
         <div className="flex items-center gap-3">
-          {stale > 0 && !showArchived && <span className="text-sm text-amber-400">{stale} por ver há mais de 7 dias</span>}
           <label className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm">
             <Search className="size-4 text-muted-foreground" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Procurar" className="w-28 bg-transparent outline-none sm:w-40" />
@@ -472,7 +462,6 @@ function CompanyInner({ id }: { id: string }) {
             <div key={c.id} id={c.id} className="scroll-mt-20">
               <CompetitorCard
                 c={c}
-                today={today}
                 onEdit={() => setEditing(c)}
                 onDelete={() => setList((prev) => prev.filter((p) => p.id !== c.id))}
                 onUpdate={(patch) => update(c.id, patch)}
@@ -494,9 +483,8 @@ function BackLink() {
   );
 }
 
-function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
+function CompetitorCard({ c, onEdit, onDelete, onUpdate }: {
   c: Competitor;
-  today: string;
   onEdit: () => void;
   onDelete: () => void;
   onUpdate: (patch: Partial<Competitor>) => void;
@@ -539,11 +527,6 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
             <dd className="truncate font-medium">{c.country || <span className="text-muted-foreground/60">—</span>}</dd>
           </div>
         </dl>
-        <div className="flex flex-wrap gap-2">
-          <span className={cn("rounded px-2 py-0.5 text-xs", c.lastChecked === today ? "bg-emerald-500/15 text-emerald-400" : "bg-muted text-muted-foreground")}>
-            {c.lastChecked ? `Visto ${c.lastChecked === today ? "hoje" : `a ${dayShort(c.lastChecked)}`}` : "Nunca visto"}
-          </span>
-        </div>
         {c.notes && <p className="whitespace-pre-wrap text-muted-foreground">{c.notes}</p>}
         <div className="flex flex-wrap gap-2">
           <a href={adLibrary(domain)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
@@ -552,9 +535,6 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
           <a href={googleAds(domain)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
             Anúncios no Google <ExternalLink className="size-3" />
           </a>
-          <button onClick={() => onUpdate({ lastChecked: today })} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
-            <Eye className="size-3.5" /> Marcar como visto
-          </button>
         </div>
       </div>
 
