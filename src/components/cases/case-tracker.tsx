@@ -179,7 +179,7 @@ function Inner({ config }: { config: CaseConfig }) {
   }).filter((r) => r.count > 0).sort((a, b) => b.amount - a.amount) ?? [];
 
   const visible = records
-    .filter((r) => query.trim() !== "" || r.date.startsWith(prefix) || (statusFilter === "open" && statusOf(r.status).open))
+    .filter((r) => query.trim() !== "" || r.date.startsWith(prefix))
     .filter((r) => query.trim() !== "" || statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open && approvalOf(config, r) !== "pending" : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : statusFilter.startsWith("out:") ? outcomeOf(config, r) === statusFilter.slice(4) : r.status === statusFilter))
     .filter((r) => matchesSearch(r, query))
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -204,7 +204,20 @@ function Inner({ config }: { config: CaseConfig }) {
         <div className="flex items-center gap-2">
           <div className="flex items-center rounded-lg border border-border bg-card">
             <button aria-label="Mês anterior" onClick={() => setYm(shiftMonth(ym.y, ym.m, -1))} className="p-2 text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /></button>
-            <span className="border-x border-border px-4 py-1.5 text-sm font-medium">{MONTHS_LONG[ym.m]} {ym.y}</span>
+            <label className="relative cursor-pointer border-x border-border px-4 py-1.5 text-sm font-medium hover:bg-muted" title="Escolher mês">
+              {MONTHS_LONG[ym.m]} {ym.y}
+              <input
+                type="month"
+                aria-label="Escolher mês"
+                value={prefix}
+                onChange={(e) => {
+                  const [y, m] = e.target.value.split("-").map(Number);
+                  if (y && m) setYm({ y, m: m - 1 });
+                }}
+                onClick={(e) => (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.()}
+                className="absolute inset-0 cursor-pointer opacity-0"
+              />
+            </label>
             <button aria-label="Mês seguinte" onClick={() => setYm(shiftMonth(ym.y, ym.m, 1))} className="p-2 text-muted-foreground hover:text-foreground"><ChevronRight className="size-4" /></button>
           </div>
           <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
@@ -330,7 +343,7 @@ function Inner({ config }: { config: CaseConfig }) {
           {statusFilter === "decisions" ? (
             <Decisions
               config={config}
-              records={records}
+              records={records.filter((r) => query.trim() !== "" || r.date.startsWith(prefix))}
               log={log}
               query={query}
               onOpen={(id, seenAt) => {
@@ -710,7 +723,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
         <div className="min-w-0 lg:border-l lg:border-border lg:pl-6">
           {config.approval ? (
             <>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Mensagens das aprovações</p>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Instruções</p>
               <ol className="space-y-3 text-sm">
                 {approvalMessages.map(({ d, note }, i) => (
                   <li key={i} className="border-l-2 border-border pl-3">
