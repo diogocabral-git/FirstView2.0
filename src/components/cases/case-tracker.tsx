@@ -34,11 +34,15 @@ export function fmtCur(n: number, cur: string) {
 }
 export const curOf = (config: CaseConfig, r: Record<string, unknown> | null | undefined) =>
   (config.currencyField && r && typeof r[config.currencyField] === "string" && (r[config.currencyField] as string)) || "EUR";
-/** Estados que se podem escolher: só o dono pode marcar como aprovado. */
+/** Estados que se podem escolher: só o dono pode marcar como aprovado e, com limite automático,
+ *  "à espera de aprovação" nunca se escolhe à mão (só aparece quando o desconto o exige). */
 function statusOptions(config: CaseConfig, current: string, isOwner: boolean) {
   const approved = config.approval?.approved;
-  return config.statuses.filter((s) => isOwner || s.key !== approved || s.key === current);
+  const waiting = config.approvalThreshold ? config.approval?.waiting : undefined;
+  return config.statuses.filter((s) => s.key === current || ((isOwner || s.key !== approved) && s.key !== waiting));
 }
+/** Caso à espera de aprovação automática: o estado não se muda aqui, só nas Aprovações. */
+const lockedStatus = (config: CaseConfig, status: string) => !!config.approvalThreshold && status === config.approval?.waiting;
 
 /** Regra das aprovações: reembolso igual ou acima do limite (novo ou alterado) vai para aprovação. */
 function applyThreshold(config: CaseConfig, rec: CaseRecord, prev: CaseRecord | null): string | null {
@@ -259,6 +263,9 @@ function Inner({ config }: { config: CaseConfig }) {
                       })}
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">{fmtCur(r.amount, curOf(config, r))}</td>
                       <td className="px-4 py-2.5">
+                        {lockedStatus(config, r.status) ? (
+                          <span className={cn("inline-block whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium", toneClass[st.tone])}>{st.label}</span>
+                        ) : (
                         <select
                           value={r.status}
                           onClick={(e) => e.stopPropagation()}
@@ -267,6 +274,7 @@ function Inner({ config }: { config: CaseConfig }) {
                         >
                           {statusOptions(config, r.status, isOwner).map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
                         </select>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                         <span className="inline-flex gap-1 sm:invisible sm:group-hover:visible">
@@ -385,7 +393,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
           <Field label={`${config.amountLabel ?? "Valor"} (€)`} required><input inputMode="decimal" value={values.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className={inputCls} /></Field>
         )}
         <Field label="Estado">
-          <select value={values.status} onChange={(e) => set("status", e.target.value)} className={inputCls}>
+          <select value={values.status} disabled={lockedStatus(config, initial?.status ?? "")} onChange={(e) => set("status", e.target.value)} className={cn(inputCls, "disabled:opacity-60")}>
             {statusOptions(config, initial?.status ?? "", isOwner).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
         </Field>
@@ -498,9 +506,13 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
-            {statusOptions(config, record.status, isOwner).map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
-          </select>
+          {lockedStatus(config, record.status) ? (
+            <span className={cn("rounded-md px-2 py-1.5 text-sm font-medium", toneClass[st.tone])}>{st.label}</span>
+          ) : (
+            <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
+              {statusOptions(config, record.status, isOwner).map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
+            </select>
+          )}
           <button onClick={onEdit} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"><Pencil className="size-4" /> Editar</button>
           <button aria-label="Apagar" onClick={onDelete} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
         </div>
