@@ -664,6 +664,10 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   const st = statusOf(record.status);
   const cur = curOf(config, record);
   const sorted = [...entries].sort((a, b) => b.at.localeCompare(a.at));
+  // Só as notas que o dono deixou ao decidir nas Aprovações (mais recentes primeiro).
+  const approvalMessages = sorted
+    .filter(isDecision)
+    .flatMap((d) => entries.filter((e) => e.kind === "note" && e.at === d.at).map((e) => ({ d, note: e.text })));
 
   return (
     <section className="rounded-xl border border-border bg-card">
@@ -704,6 +708,20 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
       <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
         <CaseFields config={config} record={record} className="min-w-0 space-y-5" />
         <div className="min-w-0 lg:border-l lg:border-border lg:pl-6">
+          {config.approval ? (
+            <>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Mensagens das aprovações</p>
+              <ol className="space-y-3 text-sm">
+                {approvalMessages.map(({ d, note }, i) => (
+                  <li key={i} className="border-l-2 border-border pl-3">
+                    <p className="text-foreground">{note}</p>
+                    <p className="text-xs text-muted-foreground/70">{d.text.split(":")[0]} · {stamp(d.at)}{d.by ? ` · ${d.by}` : ""}</p>
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : (
+            <>
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Histórico</p>
           <form
             onSubmit={(e) => {
@@ -726,6 +744,8 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
               </li>
             ))}
           </ol>
+            </>
+          )}
         </div>
       </div>
     </section>
