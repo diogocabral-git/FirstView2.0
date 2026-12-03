@@ -82,7 +82,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const [records, setRecords] = useStore<CaseRecord[]>(config.storageKey, empty);
   useMigrate(config, records);
   const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>(config.noAllFilter ? "open" : "all");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CaseRecord | "new" | null>(null);
   const router = useRouter();
@@ -230,9 +230,9 @@ function Inner({ config }: { config: CaseConfig }) {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
             <div className="flex flex-wrap gap-1 text-sm">
               {[
-                { key: "all", label: "Todos" },
+                ...(config.noAllFilter ? [] : [{ key: "all", label: "Todos" }]),
                 ...(config.statuses.length > 2 ? [{ key: "open", label: "Em aberto" }] : []),
-                ...config.statuses.map((s) => ({ key: s.key, label: s.label })),
+                ...config.statuses.filter((s) => !(config.statuses.length > 2 && s.key === "open")).map((s) => ({ key: s.key, label: s.label })),
                 ...(config.approval ? [{ key: "ap:pending", label: "À espera de aprovação" }] : []),
               ].map((f) => (
                 <button key={f.key} onClick={() => setStatusFilter(f.key)} className={cn("rounded-md px-2.5 py-1", statusFilter === f.key ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>
