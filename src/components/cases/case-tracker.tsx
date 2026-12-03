@@ -12,6 +12,7 @@ import { daysInMonth, isoDate, sumDays } from "@/lib/profit-sheet";
 import { APPROVAL_STATES, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
 import { useUsername } from "@/lib/supabase/use-username";
 import { askConfirm, askText, showNotice } from "@/components/ui/dialog";
+import { PeriodPicker, type DayRange } from "@/components/ui/period-picker";
 import { fmtMoney, fmtPct, parseNumber } from "@/components/profit-sheet/format";
 
 const toneClass: Record<Tone, string> = {
@@ -149,7 +150,9 @@ function Inner({ config }: { config: CaseConfig }) {
     addLog(r.id, "status", `Estado: ${statusOf(r.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...r, status: next })}`);
   };
 
+  const [range, setRange] = useState<DayRange>(null);
   const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
+  const inPeriod = (date: string) => (range ? date >= range.from && date <= range.to : date.startsWith(prefix));
   const monthRecords = records.filter((r) => r.date.startsWith(prefix));
   const statusOf = (key: string) => config.statuses.find((s) => s.key === key) ?? config.statuses[0];
   const openRecords = records.filter((r) => statusOf(r.status).open);
@@ -179,7 +182,7 @@ function Inner({ config }: { config: CaseConfig }) {
   }).filter((r) => r.count > 0).sort((a, b) => b.amount - a.amount) ?? [];
 
   const visible = records
-    .filter((r) => query.trim() !== "" || r.date.startsWith(prefix))
+    .filter((r) => query.trim() !== "" || inPeriod(r.date))
     .filter((r) => query.trim() !== "" || statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open && approvalOf(config, r) !== "pending" : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : statusFilter.startsWith("out:") ? outcomeOf(config, r) === statusFilter.slice(4) : r.status === statusFilter))
     .filter((r) => matchesSearch(r, query))
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -203,22 +206,11 @@ function Inner({ config }: { config: CaseConfig }) {
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center rounded-lg border border-border bg-card">
-            <button aria-label="Mês anterior" onClick={() => setYm(shiftMonth(ym.y, ym.m, -1))} className="p-2 text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /></button>
-            <label className="relative cursor-pointer border-x border-border px-4 py-1.5 text-sm font-medium hover:bg-muted" title="Escolher mês">
-              {MONTHS_LONG[ym.m]} {ym.y}
-              <input
-                type="month"
-                aria-label="Escolher mês"
-                value={prefix}
-                onChange={(e) => {
-                  const [y, m] = e.target.value.split("-").map(Number);
-                  if (y && m) setYm({ y, m: m - 1 });
-                }}
-                onClick={(e) => (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.()}
-                className="absolute inset-0 cursor-pointer opacity-0"
-              />
-            </label>
-            <button aria-label="Mês seguinte" onClick={() => setYm(shiftMonth(ym.y, ym.m, 1))} className="p-2 text-muted-foreground hover:text-foreground"><ChevronRight className="size-4" /></button>
+            <button aria-label="Mês anterior" onClick={() => { setYm(shiftMonth(ym.y, ym.m, -1)); setRange(null); }} className="p-2 text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /></button>
+            <div className="border-x border-border">
+              <PeriodPicker value={ym} range={range} today={today} onChange={(v, r) => { setYm(v); setRange(r); }} />
+            </div>
+            <button aria-label="Mês seguinte" onClick={() => { setYm(shiftMonth(ym.y, ym.m, 1)); setRange(null); }} className="p-2 text-muted-foreground hover:text-foreground"><ChevronRight className="size-4" /></button>
           </div>
           <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
             <Plus className="size-4" /> {config.newLabel}
@@ -343,7 +335,7 @@ function Inner({ config }: { config: CaseConfig }) {
           {statusFilter === "decisions" ? (
             <Decisions
               config={config}
-              records={records.filter((r) => query.trim() !== "" || r.date.startsWith(prefix))}
+              records={records.filter((r) => query.trim() !== "" || inPeriod(r.date))}
               log={log}
               query={query}
               onOpen={(id, seenAt) => {
