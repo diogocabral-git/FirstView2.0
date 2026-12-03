@@ -1,15 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useMounted, useStore } from "@/lib/store";
+import { useActiveStoreName, useMounted, useStore } from "@/lib/store";
 import { dayShort, shiftMonth, todayInLisbon } from "@/lib/dates";
 import { daysInMonth, isoDate } from "@/lib/profit-sheet";
 import { caseConfigs, logKey, outcomeOf, refundPctOf, type CaseLog, type CaseRecord } from "@/lib/cases";
-import { caseHref, curOf, fmtCur, fmtPercent } from "@/components/cases/case-tracker";
+import { caseHref, curOf, fmtCur, fmtPercent, goHash, subscribeHash } from "@/components/cases/case-tracker";
+import { RefundsStores } from "@/components/cases/store-overview";
 import { PeriodPicker, type DayRange } from "@/components/ui/period-picker";
 
 const config = caseConfigs.disputes;
@@ -21,7 +23,7 @@ const axisTick = { fill: "var(--muted-foreground)", fontSize: 12 };
 const WON = "#0aac23";
 const LOST = "#eb6263";
 
-type Row = {
+export type Row = {
   r: CaseRecord;
   concludedAt: string;
   orderValue: number;
@@ -33,16 +35,42 @@ type Row = {
   platform: string;
 };
 
+/** Disputas concluídas com o valor reembolsado e a data em que ficaram concluídas. */
+export function concludedRows(records: CaseRecord[], log: CaseLog): Row[] {
+  const closed = records.filter((r) => !config.statuses.find((s) => s.key === r.status)?.open);
+  return closed.map((r) => {
+    // Data em que ficou concluída (do histórico); sem histórico, a data da disputa.
+    const done = (log[r.id] ?? []).filter((e) => e.kind === "status" && /→ Concluída/.test(e.text)).sort((a, b) => b.at.localeCompare(a.at))[0];
+    const pct = refundPctOf(config, r);
+    const given = Number(r.refunded);
+    const refunded = Number.isFinite(given) && given > 0 ? given : (r.amount * pct) / 100;
+    return {
+      r,
+      concludedAt: done ? done.at.slice(0, 10) : r.date,
+      orderValue: r.amount,
+      pct,
+      refunded,
+      kept: Math.max(0, r.amount - refunded),
+      outcome: (outcomeOf(config, r) ?? "Ganha") as Row["outcome"],
+      reason: typeof r.reason === "string" && r.reason ? r.reason : "Sem tipo",
+      platform: typeof r.platform === "string" && r.platform ? r.platform : "Sem canal",
+    };
+  });
+}
+
 /** Página de Reembolsos: o resumo das disputas concluídas da loja ativa, com gráficos. */
 export function RefundsReport() {
   const mounted = useMounted();
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
   if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
+  if (hash !== "loja") return <RefundsStores />;
   return <Report />;
 }
 
 function Report() {
   const [today] = useState(todayInLisbon);
   const router = useRouter();
+  const storeName = useActiveStoreName();
   const [records] = useStore<CaseRecord[]>(config.storageKey, noCases);
   const [log] = useStore<CaseLog>(logKey(config), noLog);
   const [ym, setYm] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
@@ -50,27 +78,7 @@ function Report() {
   const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
   const inPeriod = (date: string) => (range ? date >= range.from && date <= range.to : date.startsWith(prefix));
 
-  const rows = useMemo<Row[]>(() => {
-    const closed = records.filter((r) => !config.statuses.find((s) => s.key === r.status)?.open);
-    return closed.map((r) => {
-      // Data em que ficou concluída (do histórico); sem histórico, a data da disputa.
-      const done = (log[r.id] ?? []).filter((e) => e.kind === "status" && /→ Concluída/.test(e.text)).sort((a, b) => b.at.localeCompare(a.at))[0];
-      const pct = refundPctOf(config, r);
-      const given = Number(r.refunded);
-      const refunded = Number.isFinite(given) && given > 0 ? given : (r.amount * pct) / 100;
-      return {
-        r,
-        concludedAt: done ? done.at.slice(0, 10) : r.date,
-        orderValue: r.amount,
-        pct,
-        refunded,
-        kept: Math.max(0, r.amount - refunded),
-        outcome: (outcomeOf(config, r) ?? "Ganha") as Row["outcome"],
-        reason: typeof r.reason === "string" && r.reason ? r.reason : "Sem tipo",
-        platform: typeof r.platform === "string" && r.platform ? r.platform : "Sem canal",
-      };
-    });
-  }, [records, log]);
+  const rows = useMemo(() => concludedRows(records, log), [records, log]);
 
   const visible = rows.filter((x) => inPeriod(x.concludedAt)).sort((a, b) => b.concludedAt.localeCompare(a.concludedAt));
   const cur = (() => {
@@ -115,7 +123,10 @@ function Report() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Reembolsos</h1>
+          <Link href="/refunds" onClick={(e) => { e.preventDefault(); goHash(""); }} className="mb-1 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="size-4" /> Lojas
+          </Link>
+          <h1 className="text-2xl font-semibold">Reembolsos<span className="text-muted-foreground"> · {storeName}</span></h1>
           <p className="text-muted-foreground">Resumo das disputas concluídas: quanto foi reembolsado, porquê e por onde.</p>
         </div>
         <div className="flex items-center rounded-lg border border-border bg-card">

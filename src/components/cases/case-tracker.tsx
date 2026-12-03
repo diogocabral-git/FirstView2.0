@@ -780,7 +780,7 @@ export function goHash(hash: string) {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
-const subscribeHash = (cb: () => void) => {
+export const subscribeHash = (cb: () => void) => {
   window.addEventListener("hashchange", cb);
   // Os links do menu mudam o URL sem "hashchange": verifica também de vez em quando.
   const timer = window.setInterval(cb, 300);
