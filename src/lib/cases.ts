@@ -186,7 +186,6 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       approved: { status: "open", approval: "approved" },
       waiting: { status: "open" },
       escalated: { status: "open" },
-      won: { status: "closed" },
       settled: { status: "closed" },
       lost: { status: "closed" },
     },
@@ -218,7 +217,8 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     ],
     statuses: [
       { key: "open", label: "Aberta", tone: "warning", open: true },
-      { key: "closed", label: "Concluída", tone: "good", open: false },
+      { key: "won", label: "Resolvida a favor", tone: "good", open: false, won: true },
+      { key: "closed", label: "Concluída", tone: "neutral", open: false },
     ],
   },
 };
