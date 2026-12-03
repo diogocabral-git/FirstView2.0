@@ -39,6 +39,8 @@ function domainOf(url: string) {
 }
 
 const href = (url: string) => (url.startsWith("http") ? url : `https://${url}`);
+/** Google Ads Transparency Center, pesquisa pelo domínio em "Qualquer local". */
+const googleAds = (domain: string) => `https://adstransparency.google.com/?region=anywhere&domain=${encodeURIComponent(domain)}`;
 const adLibrary = (q: string) =>
   `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&search_type=keyword_unordered&q=${encodeURIComponent(q)}`;
 
@@ -204,6 +206,11 @@ function CompanyCard({ c, stores, today, onEdit, onArchive, onDelete }: {
           <Link href={link} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
             <StoreIcon className="size-3.5" /> Ver lojas
           </Link>
+          {c.url && (
+            <a href={googleAds(domainOf(c.url))} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
+              Anúncios no Google <ExternalLink className="size-3" />
+            </a>
+          )}
           {c.id !== NO_COMPANY && (
             <a href={adLibrary(c.name)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
               Anúncios na Meta <ExternalLink className="size-3" />
@@ -463,8 +470,8 @@ function CompetitorCard({ c, today, onEdit, onDelete, onUpdate }: {
           <a href={adLibrary(domain)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
             Anúncios na Meta <ExternalLink className="size-3" />
           </a>
-          <a href={`${href(c.url).replace(/\/$/, "")}/collections/all?sort_by=best-selling`} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted" title="Funciona em lojas Shopify">
-            Mais vendidos <ExternalLink className="size-3" />
+          <a href={googleAds(domain)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
+            Anúncios no Google <ExternalLink className="size-3" />
           </a>
           <button onClick={() => onUpdate({ lastChecked: today })} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted">
             <Eye className="size-3.5" /> Marcar como visto
