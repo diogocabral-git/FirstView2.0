@@ -90,7 +90,6 @@ function outcomeNote(config: CaseConfig, r: CaseRecord) {
 }
 /** Só se conclui um caso com o reembolso aprovado. */
 const statusOf0 = (config: CaseConfig, key: string) => !!config.statuses.find((s) => s.key === key)?.open;
-const WAIT_APPROVAL = "aguarde pela aprovação";
 function blockedStatus(config: CaseConfig, approved: boolean, key: string) {
   if (!config.approval || approved) return false;
   return !config.statuses.find((s) => s.key === key)?.open;
@@ -102,7 +101,7 @@ function StatusOptions({ config, approved, current, dark = true }: { config: Cas
         const blocked = s.key !== current && blockedStatus(config, approved, s.key);
         return (
           <option key={s.key} value={s.key} disabled={blocked} className={dark ? "bg-card text-foreground" : undefined}>
-            {blocked ? `${s.label} (${WAIT_APPROVAL})` : s.label}
+            {s.label}
           </option>
         );
       })}
@@ -171,7 +170,7 @@ function Inner({ config }: { config: CaseConfig }) {
 
   const visible = records
     .filter((r) => query.trim() !== "" || r.date.startsWith(prefix) || (statusFilter === "open" && statusOf(r.status).open))
-    .filter((r) => query.trim() !== "" || statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : statusFilter.startsWith("out:") ? outcomeOf(config, r) === statusFilter.slice(4) : r.status === statusFilter))
+    .filter((r) => query.trim() !== "" || statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open && approvalOf(config, r) !== "pending" : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : statusFilter.startsWith("out:") ? outcomeOf(config, r) === statusFilter.slice(4) : r.status === statusFilter))
     .filter((r) => matchesSearch(r, query))
     .sort((a, b) => b.date.localeCompare(a.date));
 
