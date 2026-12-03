@@ -1,3 +1,4 @@
+import { DialogHost } from "@/components/ui/dialog";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { UserDataSync } from "@/components/layout/user-data-sync";
@@ -10,6 +11,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <Topbar />
         <main className="min-w-0 flex-1 p-4 md:p-6">
           <UserDataSync>{children}</UserDataSync>
+          <DialogHost />
         </main>
       </div>
     </div>

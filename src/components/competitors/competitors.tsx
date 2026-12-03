@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useSyncExternalStore } from "react
 import Link from "next/link";
 import { Archive, ArchiveRestore, ChevronLeft, ExternalLink, Pencil, Plus, Search, Store as StoreIcon, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { askConfirm } from "@/components/ui/dialog";
 import { BRAND_COMPANIES_KEY, BRAND_STORES_KEY, COMPANIES_KEY, useMounted, useStore, type Company } from "@/lib/store";
 
 type WatchedProduct = { id: string; name: string; url: string; price: number | null };
@@ -162,9 +163,9 @@ function Inner() {
               stores={storesOf(c.id)}
               onEdit={c.id === NO_COMPANY ? undefined : () => setEditing(c)}
               onArchive={c.id === NO_COMPANY ? undefined : () => updateCompany(c.id, { archived: !c.archived })}
-              onDelete={c.id === NO_COMPANY ? undefined : () => {
+              onDelete={c.id === NO_COMPANY ? undefined : async () => {
                 const n = storesOf(c.id).length;
-                if (n > 0 && !window.confirm(`Apagar ${c.name} e as ${n} lojas dela?`)) return;
+                if (n > 0 && !(await askConfirm({ tone: "danger", title: `Apagar ${c.name}?`, body: `A empresa e as ${n} lojas dela vão ser apagadas.` }))) return;
                 setCompanies((prev) => prev.filter((p) => p.id !== c.id));
                 setList((prev) => prev.filter((s) => s.companyId !== c.id));
               }}

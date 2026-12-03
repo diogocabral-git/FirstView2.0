@@ -11,6 +11,7 @@ import { getDays, getFeeSettings } from "@/lib/data";
 import { daysInMonth, isoDate, sumDays } from "@/lib/profit-sheet";
 import { APPROVAL_STATES, approvalOf, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
 import { useUsername } from "@/lib/supabase/use-username";
+import { askConfirm, showNotice } from "@/components/ui/dialog";
 import { fmtMoney, fmtPct, parseNumber } from "@/components/profit-sheet/format";
 
 const toneClass: Record<Tone, string> = {
@@ -95,13 +96,14 @@ function blockedStatus(config: CaseConfig, approved: boolean, key: string) {
   return !config.statuses.find((s) => s.key === key)?.open;
 }
 /** Ao escolher um estado de fecho: sem aprovação avisa e não deixa; com aprovação pede confirmação. */
-function confirmStatus(config: CaseConfig, approved: boolean, next: string) {
-  if (config.statuses.find((s) => s.key === next)?.open !== false) return true;
+async function confirmStatus(config: CaseConfig, approved: boolean, next: string) {
+  const st = config.statuses.find((s) => s.key === next);
+  if (st?.open !== false) return true;
   if (blockedStatus(config, approved, next)) {
-    window.alert("Aguarde pela aprovação do reembolso antes de concluir esta disputa.");
+    await showNotice({ title: "Aguarde pela aprovação", body: `O reembolso deste ${config.item} ainda não foi aprovado. Só depois da aprovação é que pode ser marcado como "${st.label}".` });
     return false;
   }
-  return window.confirm(`Confirmas que queres mudar o estado para "${config.statuses.find((s) => s.key === next)?.label}"?`);
+  return askConfirm({ title: `Marcar como "${st.label}"?`, body: `Confirmas que este ${config.item} fica ${st.label.toLowerCase()}? Sai da lista "Em aberto".` });
 }
 function StatusOptions({ config, dark = true }: { config: CaseConfig; approved?: boolean; current?: string; dark?: boolean }) {
   return (
@@ -141,8 +143,8 @@ function Inner({ config }: { config: CaseConfig }) {
 
   const addLog = (id: string, kind: CaseLogEntry["kind"], text: string) =>
     setLog((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), { at: new Date().toISOString(), by: username, text, kind }] }));
-  const changeStatus = (r: CaseRecord, next: string) => {
-    if (next === r.status || !confirmStatus(config, approvalOf(config, r) === "approved", next)) return;
+  const changeStatus = async (r: CaseRecord, next: string) => {
+    if (next === r.status || !(await confirmStatus(config, approvalOf(config, r) === "approved", next))) return;
     setRecords((prev) => prev.map((p) => (p.id === r.id ? { ...p, status: next } : p)));
     addLog(r.id, "status", `Estado: ${statusOf(r.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...r, status: next })}`);
   };
@@ -478,7 +480,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
           <Field label={`${config.amountLabel ?? "Valor"} (€)`} required><input inputMode="decimal" value={values.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className={inputCls} /></Field>
         )}
         <Field label="Estado">
-          <select value={values.status} onChange={(e) => { if (confirmStatus(config, formApproved, e.target.value)) set("status", e.target.value); }} className={inputCls}>
+          <select value={values.status} onChange={async (e) => { const v = e.target.value; if (await confirmStatus(config, formApproved, v)) set("status", v); }} className={inputCls}>
             <StatusOptions config={config} approved={formApproved} current={initial?.status ?? ""} dark={false} />
           </select>
         </Field>
@@ -714,15 +716,15 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
           record={record}
           entries={log[id] ?? []}
           statusOf={statusOf}
-          onStatus={(next) => {
-            if (next === record.status || !confirmStatus(config, approvalOf(config, record) === "approved", next)) return;
+          onStatus={async (next) => {
+            if (next === record.status || !(await confirmStatus(config, approvalOf(config, record) === "approved", next))) return;
             setRecords((prev) => prev.map((p) => (p.id === id ? { ...p, status: next } : p)));
             addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...record, status: next })}`);
           }}
           onNote={(text) => addLog("note", text)}
           onEdit={() => setEditing(true)}
-          onDelete={() => {
-            if (!window.confirm(`Apagar este ${config.item}? Não dá para desfazer.`)) return;
+          onDelete={async () => {
+            if (!(await askConfirm({ tone: "danger", title: `Apagar este ${config.item}?`, body: "O caso e o histórico dele vão ser apagados e não dá para desfazer." }))) return;
             setRecords((prev) => prev.filter((p) => p.id !== id));
             setLog((prev) => {
               const next = { ...prev };
