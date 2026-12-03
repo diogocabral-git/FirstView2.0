@@ -137,7 +137,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const [editing, setEditing] = useState<CaseRecord | "new" | null>(null);
   const router = useRouter();
   const openCase = (id: string) => router.push(`${caseHref(config)}#${encodeURIComponent(id)}`);
-  const [, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
+  const [log, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
   const username = useUsername();
   const amountLabel = config.amountLabel ?? "Valor";
 
@@ -311,7 +311,7 @@ function Inner({ config }: { config: CaseConfig }) {
               {[
                 ...(config.noAllFilter ? [] : [{ key: "all", label: "Todos" }]),
                 ...(config.statuses.length > 2 || config.noAllFilter ? [{ key: "open", label: "Em aberto" }] : []),
-                ...(config.approval ? [{ key: "ap:pending", label: "À espera de aprovação" }] : []),
+                ...(config.approval ? [{ key: "ap:pending", label: "À espera de aprovação" }, { key: "decisions", label: "Aprovadas" }] : []),
                 ...(config.outcome
                   ? [{ key: "out:Ganha", label: "Resolvidas a favor" }, { key: "out:Perdida", label: "Perdidas" }]
                   : config.statuses.filter((s) => !((config.statuses.length > 2 || config.noAllFilter) && s.key === "open")).map((s) => ({ key: s.key, label: s.label }))),
@@ -326,6 +326,9 @@ function Inner({ config }: { config: CaseConfig }) {
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cliente ou data (ex.: 03/12)" className="w-44 bg-transparent outline-none sm:w-56" />
             </label>
           </div>
+          {statusFilter === "decisions" ? (
+            <Decisions config={config} records={records} log={log} query={query} onOpen={openCase} />
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-sm">
               <thead className="text-muted-foreground">
@@ -384,6 +387,7 @@ function Inner({ config }: { config: CaseConfig }) {
               </tbody>
             </table>
           </div>
+          )}
         </div>
 
         {showReasons && (
@@ -591,6 +595,45 @@ export function CaseFields({ config, record, className, wide }: { config: CaseCo
         </div>
       ))}
     </div>
+  );
+}
+
+/** Decisões do dono (aprovar/recusar reembolso ou reabertura) com as notas que deixou, mais recentes primeiro. */
+function Decisions({ config, records, log, query, onOpen }: { config: CaseConfig; records: CaseRecord[]; log: CaseLog; query: string; onOpen: (id: string) => void }) {
+  const isDecision = (e: CaseLogEntry) => e.kind === "status" && /^(Reembolso (aprovado|recusado)|Reabertura (aprovada|recusada))/.test(e.text);
+  const items = records
+    .filter((r) => matchesSearch(r, query))
+    .flatMap((r) =>
+      (log[r.id] ?? []).filter(isDecision).map((d) => ({
+        r,
+        d,
+        notes: (log[r.id] ?? []).filter((e) => e.kind === "note" && e.at === d.at).map((e) => e.text),
+      })),
+    )
+    .sort((a, b) => b.d.at.localeCompare(a.d.at));
+  if (items.length === 0) return <p className="px-4 py-12 text-center text-sm text-muted-foreground">Ainda não há decisões nas aprovações.</p>;
+  return (
+    <ul className="divide-y divide-border">
+      {items.map(({ r, d, notes }) => {
+        const ok = /aprovad/.test(d.text);
+        return (
+          <li key={`${r.id}-${d.at}`}>
+            <button onClick={() => onOpen(r.id)} className="flex w-full flex-wrap items-start gap-x-4 gap-y-1 px-4 py-3 text-left text-sm hover:bg-muted/40">
+              <span className={cn("rounded-md px-2 py-1 text-xs font-medium", toneClass[ok ? "good" : "bad"])}>{d.text.split(":")[0]}</span>
+              <span className="min-w-0 flex-1">
+                <span className="font-medium">{String(r.order ?? "")}</span>
+                {r.customer ? <span className="text-muted-foreground"> · {String(r.customer)}</span> : null}
+                {typeof r.refundPct === "number" ? <span className="text-muted-foreground"> · {fmtPercent(r.refundPct)} · {fmtCur((r.amount * r.refundPct) / 100, curOf(config, r))}</span> : null}
+                {notes.map((n, i) => (
+                  <span key={i} className="mt-1 block rounded-md bg-muted/60 px-2 py-1 text-foreground">“{n}”</span>
+                ))}
+              </span>
+              <span className="whitespace-nowrap text-xs text-muted-foreground">{stamp(d.at)}{d.by ? ` · ${d.by}` : ""}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
