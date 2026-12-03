@@ -113,6 +113,7 @@ function Inner({ config }: { config: CaseConfig }) {
         </div>
       </div>
 
+      {!config.hideStats && (
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label={`${amountLabel} este mês`} value={fmtMoney(monthAmount)} sub={`${monthRecords.length} ${config.item}${monthRecords.length === 1 ? "" : "s"}${fees ? ` · ${fmtMoney(fees)} em taxas` : ""}${refunded ? ` · ${fmtMoney(refunded)} reembolsado` : ""}`} />
         {config.rateLabel ? (
@@ -131,6 +132,7 @@ function Inner({ config }: { config: CaseConfig }) {
           <Stat label="Motivo principal" value={reasons[0]?.label ?? "—"} sub={reasons[0] ? `${reasons[0].count} · ${fmtMoney(reasons[0].amount)}` : "sem registos este mês"} />
         )}
       </section>
+      )}
 
       {dueSoon.length > 0 && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">

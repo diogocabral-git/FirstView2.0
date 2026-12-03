@@ -35,6 +35,8 @@ export type CaseConfig = {
   rateLabel?: string;
   /** Mostrar taxa de vitória (disputas e chargebacks). */
   winRate?: boolean;
+  /** Esconder os cartões de resumo no topo. */
+  hideStats?: boolean;
 };
 
 export type CaseRecord = {
@@ -136,6 +138,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     refundedField: "refunded",
     deadlineField: "dueDate",
     winRate: true,
+    hideStats: true,
     fields: [
       { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
       { key: "customer", label: "Cliente", type: "text", required: true, inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
