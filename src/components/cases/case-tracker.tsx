@@ -95,6 +95,7 @@ function Inner({ config }: { config: CaseConfig }) {
     .sort((a, b) => b.date.localeCompare(a.date));
 
   const tableFields = config.fields.filter((f) => f.inTable);
+  const showReasons = !config.hideStats && reasons.length > 0;
 
   return (
     <div className="space-y-6">
@@ -168,7 +169,7 @@ function Inner({ config }: { config: CaseConfig }) {
         />
       )}
 
-      <section className={cn("grid grid-cols-1 gap-4", reasons.length > 0 && "xl:grid-cols-[1fr_320px]")}>
+      <section className={cn("grid grid-cols-1 gap-4", showReasons && "xl:grid-cols-[1fr_320px]")}>
         <div className="min-w-0 rounded-xl border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
             <div className="flex flex-wrap gap-1 text-sm">
@@ -245,7 +246,7 @@ function Inner({ config }: { config: CaseConfig }) {
           </div>
         </div>
 
-        {reasons.length > 0 && (
+        {showReasons && (
           <div className="rounded-xl border border-border bg-card p-5">
             <h3 className="font-semibold">Por {reasonField?.label.toLowerCase()}</h3>
             <p className="text-xs text-muted-foreground">{MONTHS_LONG[ym.m]} {ym.y}</p>

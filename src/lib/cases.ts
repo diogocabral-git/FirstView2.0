@@ -35,7 +35,7 @@ export type CaseConfig = {
   rateLabel?: string;
   /** Mostrar taxa de vitória (disputas e chargebacks). */
   winRate?: boolean;
-  /** Esconder os cartões de resumo no topo. */
+  /** Esconder os resumos (cartões no topo e repartição por motivo). */
   hideStats?: boolean;
 };
 
