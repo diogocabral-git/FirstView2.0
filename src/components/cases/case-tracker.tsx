@@ -21,6 +21,8 @@ const toneClass: Record<Tone, string> = {
 };
 const empty = (): CaseRecord[] => [];
 const emptyLog = (): CaseLog => ({});
+const isNum = (t: string) => t === "money" || t === "percent";
+const fmtPercent = (n: number) => `${n.toLocaleString("pt-PT", { maximumFractionDigits: 2 })}%`;
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function CaseTracker({ kind }: { kind: CaseConfig["kind"] }) {
@@ -189,7 +191,7 @@ function Inner({ config }: { config: CaseConfig }) {
               <thead className="text-muted-foreground">
                 <tr className="border-b border-border">
                   <th className="px-4 py-2.5 text-left font-medium">Data</th>
-                  {tableFields.map((f) => <th key={f.key} className={cn("px-4 py-2.5 font-medium", f.type === "money" ? "text-right" : "text-left")}>{f.label}</th>)}
+                  {tableFields.map((f) => <th key={f.key} className={cn("px-4 py-2.5 font-medium", isNum(f.type) ? "text-right" : "text-left")}>{f.label}</th>)}
                   <th className="px-4 py-2.5 text-right font-medium">{amountLabel}</th>
                   <th className="px-4 py-2.5 text-left font-medium">Estado</th>
                   <th />
@@ -213,8 +215,8 @@ function Inner({ config }: { config: CaseConfig }) {
                         const v = r[f.key];
                         const overdue = f.key === config.deadlineField && st.open && typeof v === "string" && v && v < today;
                         return (
-                          <td key={f.key} className={cn("px-4 py-2.5", f.type === "money" && "text-right tabular-nums", overdue && "text-red-400")}>
-                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : f.type === "money" ? fmtMoney(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
+                          <td key={f.key} className={cn("px-4 py-2.5", isNum(f.type) && "text-right tabular-nums", overdue && "text-red-400")}>
+                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : f.type === "money" ? fmtMoney(Number(v)) : f.type === "percent" ? fmtPercent(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
                           </td>
                         );
                       })}
@@ -293,7 +295,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
     const base: Record<string, string> = { date: initial?.date ?? today, amount: initial ? String(initial.amount).replace(".", ",") : "", status: initial?.status ?? config.statuses[0].key };
     for (const f of config.fields) {
       const v = initial?.[f.key];
-      base[f.key] = v === null || v === undefined ? "" : f.type === "money" ? String(v).replace(".", ",") : String(v);
+      base[f.key] = v === null || v === undefined ? "" : isNum(f.type) ? String(v).replace(".", ",") : String(v);
     }
     return base;
   });
@@ -308,7 +310,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
     const rec: CaseRecord = { id: initial?.id ?? uid(), date: values.date, amount: amount!, status: values.status };
     for (const f of config.fields) {
       const raw = values[f.key]?.trim() ?? "";
-      rec[f.key] = raw === "" ? null : f.type === "money" ? parseNumber(raw) : raw;
+      rec[f.key] = raw === "" ? null : isNum(f.type) ? parseNumber(raw) : raw;
     }
     onSave(rec);
   }
@@ -341,7 +343,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
             ) : (
               <input
                 type={f.type === "date" ? "date" : f.type === "url" ? "url" : f.type === "email" ? "email" : "text"}
-                inputMode={f.type === "money" ? "decimal" : undefined}
+                inputMode={isNum(f.type) ? "decimal" : undefined}
                 value={values[f.key]}
                 onChange={(e) => set(f.key, e.target.value)}
                 placeholder={f.placeholder}
@@ -402,6 +404,10 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
     const v = record[f.key];
     if (v === null || v === undefined || v === "") return <span className="text-muted-foreground/50">—</span>;
     if (f.type === "money") return fmtMoney(Number(v));
+    if (f.type === "percent") {
+      const base = Number(record.orderValue);
+      return <>{fmtPercent(Number(v))}{base > 0 && <span className="text-muted-foreground"> · {fmtMoney((base * Number(v)) / 100)} da encomenda</span>}</>;
+    }
     if (f.type === "date") return dayShort(String(v));
     if (f.type === "url") return <a href={String(v)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Abrir <ExternalLink className="size-3" /></a>;
     if (f.type === "email") return <a href={`mailto:${v}`} className="text-primary hover:underline">{String(v)}</a>;

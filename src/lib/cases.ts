@@ -5,7 +5,7 @@ export type Tone = "neutral" | "warning" | "good" | "bad";
 export type CaseField = {
   key: string;
   label: string;
-  type: "text" | "email" | "money" | "date" | "select" | "url" | "textarea";
+  type: "text" | "email" | "money" | "percent" | "date" | "select" | "url" | "textarea";
   options?: string[];
   required?: boolean;
   inTable?: boolean;
@@ -74,7 +74,8 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       { key: "customer", label: "Cliente", type: "text", required: true, inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
       { key: "email", label: "Email do cliente", type: "email", placeholder: "cliente@email.com", group: CUSTOMER },
       { key: "product", label: "Produto", type: "text", inTable: true, group: CUSTOMER },
-      { key: "channel", label: "Canal do pedido", type: "select", options: ["Email", "Chat / WhatsApp", "Redes sociais", "Telefone", "Outro"], group: REQUEST },
+      { key: "orderValue", label: "Valor da encomenda", type: "money", placeholder: "0,00", group: CUSTOMER },
+      { key: "channel", label: "Canal do pedido", type: "select", options: ["Email", "Chat / WhatsApp", "Telefone", "Outro"], group: REQUEST },
       {
         key: "reason", label: "Motivo", type: "select", required: true, inTable: true, group: REQUEST,
         options: ["Não recebido", "Atraso na entrega", "Tamanho errado", "Defeito / danificado", "Não corresponde à descrição", "Produto errado", "Mudou de ideias", "Outro"],
@@ -82,6 +83,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       { key: "type", label: "Tipo", type: "select", inTable: true, options: ["Total", "Parcial", "Troca", "Reenvio"], group: REQUEST },
       { key: "returnRequired", label: "Devolução do produto", type: "select", options: ["Sim", "Não"], group: REQUEST },
       { key: "returnTracking", label: "Tracking da devolução", type: "text", placeholder: "Nº ou link", group: REQUEST },
+      { key: "refundPct", label: "% de reembolso oferecida", type: "percent", placeholder: "Ex.: 30", group: RESOLUTION },
       { key: "refunded", label: "Valor reembolsado", type: "money", inTable: true, placeholder: "0,00", group: RESOLUTION },
       { key: "method", label: "Método", type: "select", options: ["Shopify", "PayPal", "Cupão / crédito de loja", "Transferência", "Outro"], group: RESOLUTION },
       { key: "resolvedAt", label: "Data da resolução", type: "date", group: RESOLUTION },
@@ -143,9 +145,10 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
       { key: "customer", label: "Cliente", type: "text", required: true, inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
       { key: "email", label: "Email do cliente", type: "email", placeholder: "cliente@email.com", group: CUSTOMER },
+      { key: "orderValue", label: "Valor da encomenda", type: "money", placeholder: "0,00", group: CUSTOMER },
       {
         key: "platform", label: "Canal / plataforma", type: "select", required: true, inTable: true, group: CASE,
-        options: ["Email", "Chat / WhatsApp", "Redes sociais", ...platforms],
+        options: ["Email", "Chat / WhatsApp", ...platforms],
       },
       {
         key: "reason", label: "Tipo", type: "select", required: true, inTable: true, group: CASE,
@@ -155,6 +158,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       { key: "tracking", label: "Tracking da encomenda", type: "text", placeholder: "Nº ou link", group: CASE },
       { key: "link", label: "Link do caso", type: "url", placeholder: "PayPal, Shopify, email…", group: CASE },
       { key: "resolution", label: "Resolução", type: "select", options: ["Reembolso total", "Reembolso parcial", "Reenvio", "Troca", "Cupão", "Sem compensação"], group: RESOLUTION },
+      { key: "refundPct", label: "% de reembolso oferecida", type: "percent", inTable: true, placeholder: "Ex.: 30", group: RESOLUTION },
       { key: "refunded", label: "Valor reembolsado", type: "money", placeholder: "0,00", group: RESOLUTION },
       { key: "notes", label: "Notas", type: "textarea", group: RESOLUTION },
     ],
