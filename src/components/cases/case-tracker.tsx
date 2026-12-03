@@ -34,6 +34,22 @@ export function fmtCur(n: number, cur: string) {
 }
 export const curOf = (config: CaseConfig, r: Record<string, unknown> | null | undefined) =>
   (config.currencyField && r && typeof r[config.currencyField] === "string" && (r[config.currencyField] as string)) || "EUR";
+/** Estados que se podem escolher: só o dono pode marcar como aprovado. */
+function statusOptions(config: CaseConfig, current: string, isOwner: boolean) {
+  const approved = config.approval?.approved;
+  return config.statuses.filter((s) => isOwner || s.key !== approved || s.key === current);
+}
+
+/** Regra das aprovações: reembolso igual ou acima do limite (novo ou alterado) vai para aprovação. */
+function applyThreshold(config: CaseConfig, rec: CaseRecord, prev: CaseRecord | null): string | null {
+  const t = config.approvalThreshold;
+  if (!t || !config.approval) return null;
+  const pct = typeof rec.refundPct === "number" ? rec.refundPct : null;
+  if (pct === null || pct < t) return null;
+  if (prev && prev.refundPct === rec.refundPct) return null;
+  rec.status = config.approval.waiting;
+  return `Enviado para aprovação: reembolso de ${fmtPercent(pct)} (igual ou acima de ${t}%)`;
+}
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function CaseTracker({ kind }: { kind: CaseConfig["kind"] }) {
@@ -54,6 +70,8 @@ function Inner({ config }: { config: CaseConfig }) {
   const openCase = (id: string) => router.push(`${caseHref(config)}#${encodeURIComponent(id)}`);
   const [, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
   const username = useUsername();
+  const access = useAccess();
+  const isOwner = access.role === "owner" || access.role === "demo";
   const amountLabel = config.amountLabel ?? "Valor";
 
   const addLog = (id: string, kind: CaseLogEntry["kind"], text: string) =>
@@ -176,12 +194,14 @@ function Inner({ config }: { config: CaseConfig }) {
           onCancel={() => setEditing(null)}
           onSave={(rec) => {
             const existing = records.find((p) => p.id === rec.id);
+            const sent = applyThreshold(config, rec, existing ?? null);
             if (!existing) rec.createdBy = username;
             else rec.createdBy = existing.createdBy ?? null;
             setRecords((prev) => (prev.some((p) => p.id === rec.id) ? prev.map((p) => (p.id === rec.id ? rec : p)) : [...prev, rec]));
             if (!existing) addLog(rec.id, "created", "Caso registado");
             else if (existing.status !== rec.status) addLog(rec.id, "status", `Estado: ${statusOf(existing.status).label} → ${statusOf(rec.status).label}`);
             else addLog(rec.id, "edited", "Dados atualizados");
+            if (sent) addLog(rec.id, "status", sent);
             setEditing(null);
             if (!existing) openCase(rec.id);
           }}
@@ -245,7 +265,7 @@ function Inner({ config }: { config: CaseConfig }) {
                           onChange={(e) => changeStatus(r, e.target.value)}
                           className={cn("rounded-md border-0 px-2 py-1 text-xs font-medium outline-none", toneClass[st.tone])}
                         >
-                          {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
+                          {statusOptions(config, r.status, isOwner).map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
                         </select>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
@@ -330,6 +350,10 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
     setValues((p) => withRefund({ ...p, ...found }));
   };
   const groups = groupFields(config);
+  const access = useAccess();
+  const isOwner = access.role === "owner" || access.role === "demo";
+  const pctNow = parseNumber(values.refundPct ?? "");
+  const goesToApproval = !!config.approvalThreshold && pctNow !== null && pctNow >= config.approvalThreshold;
   const sym = SYMBOL[curOf(config, values)] ?? "€";
   const amount = parseNumber(config.amountFrom ? values[config.amountFrom] ?? "" : values.amount);
   const missing = config.fields.filter((f) => f.required && !values[f.key]?.trim());
@@ -362,7 +386,7 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
         )}
         <Field label="Estado">
           <select value={values.status} onChange={(e) => set("status", e.target.value)} className={inputCls}>
-            {config.statuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            {statusOptions(config, initial?.status ?? "", isOwner).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
         </Field>
       </div>
@@ -394,6 +418,11 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
           </div>
         </fieldset>
       ))}
+      {goesToApproval && pctNow !== initial?.refundPct && (
+        <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+          Reembolso de {fmtPercent(pctNow!)}: ao guardar, o caso vai para as Aprovações à espera de autorização.
+        </p>
+      )}
       <div className="flex items-center gap-2">
         <button disabled={!valid} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
         <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
@@ -476,7 +505,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
         </div>
         <div className="flex items-center gap-2">
           <select value={record.status} onChange={(e) => onStatus(e.target.value)} className={cn("rounded-md border-0 px-2 py-1.5 text-sm font-medium outline-none", toneClass[st.tone])}>
-            {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
+            {statusOptions(config, record.status, isOwner).map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
           </select>
           <button onClick={onEdit} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted"><Pencil className="size-4" /> Editar</button>
           <button aria-label="Apagar" onClick={onDelete} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
@@ -597,9 +626,11 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
           onCancel={() => setEditing(false)}
           onSave={(rec) => {
             rec.createdBy = record.createdBy ?? null;
+            const sent = applyThreshold(config, rec, record);
             setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
             if (record.status !== rec.status) addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(rec.status).label}`);
             else addLog("edited", "Dados atualizados");
+            if (sent) addLog("status", sent);
             setEditing(false);
           }}
         />
@@ -683,7 +714,7 @@ function parseMessage(text: string, config: CaseConfig): Record<string, string> 
   if (typ) out.type = typ;
   if (refundAsked && !partial && out.orderValue) out.refundPct = "100";
 
-  if (config.approval && text.includes("?")) out.status = config.approval.waiting;
+  if (config.approval && !config.approvalThreshold && text.includes("?")) out.status = config.approval.waiting;
   if (has("notes")) out.notes = text.trim();
   return out;
 }

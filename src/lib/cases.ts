@@ -43,6 +43,8 @@ export type CaseConfig = {
   currencyField?: string;
   /** Fluxo de aprovação: quem gere o caso pede, o dono aprova ou recusa. */
   approval?: { waiting: string; approved: string; rejected: string };
+  /** % de reembolso a partir da qual o caso vai sozinho para as Aprovações. */
+  approvalThreshold?: number;
   /** Esconder os resumos (cartões no topo e repartição por motivo). */
   hideStats?: boolean;
 };
@@ -154,6 +156,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     amountFrom: "orderValue",
     currencyField: "currency",
     approval: { waiting: "awaiting_approval", approved: "approved", rejected: "open" },
+    approvalThreshold: 30,
     refundedField: "refunded",
     deadlineField: "dueDate",
     winRate: true,
