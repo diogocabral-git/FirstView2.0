@@ -111,14 +111,6 @@ function Inner({ config }: { config: CaseConfig }) {
     setRecords((prev) => prev.map((p) => (p.id === r.id ? { ...p, status: next } : p)));
     addLog(r.id, "status", `Estado: ${statusOf(r.status).label} → ${statusOf(next).label}`);
   };
-  const removeRecord = (id: string) => {
-    setRecords((prev) => prev.filter((p) => p.id !== id));
-    setLog((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-  };
 
   const prefix = isoDate(ym.y, ym.m, 1).slice(0, 7);
   const monthRecords = records.filter((r) => r.date.startsWith(prefix));
@@ -300,13 +292,12 @@ function Inner({ config }: { config: CaseConfig }) {
                   <th className="px-4 py-2.5 text-right font-medium">{amountLabel}</th>
                   {config.approval && <th className="px-4 py-2.5 text-left font-medium">Aprovação do reembolso</th>}
                   <th className="px-4 py-2.5 text-left font-medium">Estado</th>
-                  <th />
                 </tr>
               </thead>
               <tbody>
                 {visible.length === 0 && (
                   <tr>
-                    <td colSpan={tableFields.length + (config.approval ? 5 : 4)} className="px-4 py-12 text-center text-muted-foreground">
+                    <td colSpan={tableFields.length + (config.approval ? 4 : 3)} className="px-4 py-12 text-center text-muted-foreground">
                       Ainda não há {config.item}s {statusFilter === "all" ? "neste mês" : "com este filtro"}.{" "}
                       <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar</button>
                     </td>
@@ -337,15 +328,6 @@ function Inner({ config }: { config: CaseConfig }) {
                         >
                           {config.statuses.map((s) => <option key={s.key} value={s.key} className="bg-card text-foreground">{s.label}</option>)}
                         </select>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                        <span className="inline-flex gap-1 sm:invisible sm:group-hover:visible">
-                          {config.fields.filter((f) => f.type === "url" && r[f.key]).map((f) => (
-                            <a key={f.key} href={String(r[f.key])} target="_blank" rel="noreferrer" aria-label={f.label} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><ExternalLink className="size-4" /></a>
-                          ))}
-                          <button aria-label="Editar" onClick={() => setEditing(r)} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button>
-                          <button aria-label="Apagar" onClick={() => { if (window.confirm(`Apagar este ${config.item}?`)) removeRecord(r.id); }} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
-                        </span>
                       </td>
                     </tr>
                   );
