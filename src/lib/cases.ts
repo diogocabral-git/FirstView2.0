@@ -227,7 +227,6 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     refundedField: "refunded",
     deadlineField: "dueDate",
     hideStats: true,
-    outcomeStats: true,
     lockClosed: true,
     outcome: { lostAtPct: 70 },
     noAllFilter: true,
