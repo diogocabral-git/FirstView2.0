@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Globe, ImageOff, Layers, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, FileSpreadsheet, Globe, ImageOff, Layers, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import type { FeedProduct } from "@/lib/product-feed";
 import type { SyncResult } from "@/app/api/shopify/collections/route";
 import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
+import { CostSheets, SHEETS_KEY, type CostSheet } from "./cost-sheets";
 
 // Coleções da loja selecionada e, dentro de cada uma, os produtos com preço, Custo do COG e BER.
 
@@ -22,6 +23,7 @@ const COSTS_KEY = "fv.v2.feed.costs";
 const VAT_KEY = "fv.v2.feed.vat";
 const ALL_PRODUCTS = "__all";
 const noCollections = (): Collection[] => [];
+const noSheetList = (): CostSheet[] => [];
 const noCogs = (): Record<string, number> => ({});
 type ExtraCosts = { shipping?: number; fees?: number; other?: number };
 const noCosts = (): Record<string, ExtraCosts> => ({});
@@ -79,6 +81,9 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Collection | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showSheets, setShowSheets] = useState(false);
+  const [sheetList] = useStore<CostSheet[]>(SHEETS_KEY, noSheetList);
+  const sheetCount = sheetList.length;
 
   const [site, setSite] = useStore<SiteSync>(SITE_KEY, noSite);
   const [syncing, setSyncing] = useState(false);
@@ -321,11 +326,18 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Coleções</h2>
         {items.length > 0 && (
-          <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted">
-            <Plus className="size-4" /> Coleção própria
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => setShowSheets((v) => !v)} className={cn("flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium", showSheets ? "border-primary bg-primary/10" : "border-border bg-card hover:bg-muted")}>
+              <FileSpreadsheet className="size-4" /> Sheets de custos{sheetCount ? ` (${sheetCount})` : ""}
+            </button>
+            <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted">
+              <Plus className="size-4" /> Coleção própria
+            </button>
+          </div>
         )}
       </div>
+
+      {showSheets && items.length > 0 && <CostSheets items={items} products={products} onClose={() => setShowSheets(false)} />}
 
       {form}
 

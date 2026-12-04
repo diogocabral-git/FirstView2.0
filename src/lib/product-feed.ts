@@ -92,7 +92,11 @@ export function toCsv(products: FeedProduct[], channel: "google" | "meta", s: Fe
 }
 
 /** Parser de CSV simples (aspas, vírgulas e quebras de linha dentro de aspas). */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, delimiter?: string): string[][] {
+  // Sem separador indicado: usa "," ou, se a 1.ª linha tiver mais, ";" ou tab (Excel em PT exporta com ";").
+  const first = text.slice(0, text.search(/\r?\n|$/));
+  const count = (c: string) => first.split(c).length - 1;
+  const sep = delimiter ?? ([";", "\t"].find((c) => count(c) > count(",")) ?? ",");
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -104,7 +108,7 @@ export function parseCsv(text: string): string[][] {
       else if (ch === '"') quoted = false;
       else cell += ch;
     } else if (ch === '"') quoted = true;
-    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === sep) { row.push(cell); cell = ""; }
     else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && text[i + 1] === "\n") i++;
       row.push(cell); rows.push(row); row = []; cell = "";
