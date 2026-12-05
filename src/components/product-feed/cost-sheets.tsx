@@ -3,123 +3,29 @@
 import { useRef, useState } from "react";
 import { FileSpreadsheet, Link2, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useStore } from "@/lib/store";
+import { activeStoreId, useStore } from "@/lib/store";
 import { parseCsv, type FeedProduct } from "@/lib/product-feed";
-import { parseNumber } from "@/components/profit-sheet/format";
+import {
+  FIELDS, RECHECK_DAYS, SHEETS_KEY, applyCosts, evaluate, fetchSheet, guessMapping, matcher, recheckSheet, splitHeader,
+  type Applied, type CostSheet, type Item, type Mapping,
+} from "@/lib/cost-sheets";
 import { askConfirm } from "@/components/ui/dialog";
 
 // Sheets de custos: cada loja pode juntar uma ou mais sheets (Google Sheets, CSV ou Excel).
 // As colunas são reconhecidas pelo nome e cada linha é ligada a um produto (handle, SKU ou nome).
 // Ao adicionar, o Custo do COG (e envio, taxas e outros, se existirem) fica preenchido nesses produtos.
 
-export const SHEETS_KEY = "fv.v2.feed.sheets";
-
-type Field = "product" | "cogs" | "shipping" | "fees" | "other";
-type Mapping = Record<Field, number | null>;
-export type CostSheet = {
-  id: string;
-  name: string;
-  url?: string; // Google Sheet (pode voltar a ser lida)
-  mapping: Mapping;
-  rows: string[][]; // linhas sem o cabeçalho
-  header: string[];
-  addedAt: string;
-  matched: number;
-  total: number;
-};
-type ExtraCosts = { shipping?: number; fees?: number; other?: number };
-type Item = { key: string; title: string };
-
-const FIELDS: { key: Field; label: string; hint: string; test: RegExp }[] = [
-  { key: "product", label: "Produto", hint: "handle, SKU ou nome", test: /handle|sku|produto|product|t[ií]tulo|title|nome|name|artigo|item|refer/ },
-  { key: "cogs", label: "Custo do COG", hint: "custo por unidade", test: /cog|custo|cost|compra|purchase|fornecedor|supplier|unit/ },
-  { key: "shipping", label: "Envio", hint: "opcional", test: /envio|shipping|portes|frete|transporte/ },
-  { key: "fees", label: "Taxas", hint: "opcional", test: /taxa|fee/ },
-  { key: "other", label: "Outros", hint: "opcional", test: /outro|other|extra|embalagem|packag/ },
-];
+export { SHEETS_KEY, type CostSheet } from "@/lib/cost-sheets";
 
 const noSheets = (): CostSheet[] => [];
-const norm = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-const slug = (t: string) => norm(t).replace(/ /g, "-");
 const uid = () => Math.random().toString(36).slice(2, 10);
-
-/** Primeira linha com pelo menos dois textos é o cabeçalho. */
-function splitHeader(data: string[][]) {
-  const clean = data.map((r) => r.map((c) => String(c ?? "").trim())).filter((r) => r.some((c) => c));
-  const i = Math.max(0, clean.findIndex((r) => r.filter((c) => c && Number.isNaN(Number(c.replace(",", ".")))).length >= 2));
-  return { header: clean[i] ?? [], rows: clean.slice(i + 1) };
-}
-
-function guessMapping(header: string[]): Mapping {
-  const used = new Set<number>();
-  const m = { product: null, cogs: null, shipping: null, fees: null, other: null } as Mapping;
-  // O custo procura primeiro "cog"/"custo"/"cost" antes de palavras mais vagas.
-  for (const f of FIELDS) {
-    const idx = header.findIndex((h, i) => !used.has(i) && f.test.test(norm(h)));
-    if (idx >= 0) {
-      m[f.key] = idx;
-      used.add(idx);
-    }
-  }
-  return m;
-}
-
-/** Liga cada valor da coluna Produto a um produto da loja. */
-function matcher(items: Item[], products: FeedProduct[]) {
-  const byKey = new Map<string, string>();
-  for (const i of items) {
-    byKey.set(norm(i.key), i.key);
-    byKey.set(norm(i.title), i.key);
-    byKey.set(slug(i.title), i.key);
-  }
-  for (const p of products) {
-    const key = p.itemGroupId || p.id;
-    if (p.id) byKey.set(norm(p.id), key);
-    if (p.mpn) byKey.set(norm(p.mpn), key);
-  }
-  return (v: string) => {
-    if (!v) return null;
-    const handle = v.match(/\/products\/([^/?#]+)/)?.[1];
-    return byKey.get(norm(handle ?? v)) ?? byKey.get(slug(v)) ?? null;
-  };
-}
-
-type Applied = { key: string; cogs?: number; extra: ExtraCosts };
-function evaluate(sheet: Pick<CostSheet, "rows" | "mapping">, find: (v: string) => string | null) {
-  const out: Applied[] = [];
-  const unmatched: string[] = [];
-  const num = (row: string[], f: Field) => {
-    const i = sheet.mapping[f];
-    if (i === null) return undefined;
-    const v = parseNumber(String(row[i] ?? "").replace(/[£$]/g, ""));
-    return v === null || v < 0 ? undefined : v;
-  };
-  for (const row of sheet.rows) {
-    const id = sheet.mapping.product === null ? "" : String(row[sheet.mapping.product] ?? "").trim();
-    if (!id) continue;
-    const key = find(id);
-    if (!key) {
-      unmatched.push(id);
-      continue;
-    }
-    const extra: ExtraCosts = {};
-    const s = num(row, "shipping");
-    const f = num(row, "fees");
-    const o = num(row, "other");
-    if (s !== undefined) extra.shipping = s;
-    if (f !== undefined) extra.fees = f;
-    if (o !== undefined) extra.other = o;
-    out.push({ key, cogs: num(row, "cogs"), extra });
-  }
-  return { applied: out, unmatched, total: out.length + unmatched.length };
-}
+const fmt = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 type Draft = { name: string; url?: string; tabs: { name: string; data: string[][] }[]; tab: number; header: string[]; rows: string[][]; mapping: Mapping };
 
 export function CostSheets({ items, products, onClose }: { items: Item[]; products: FeedProduct[]; onClose: () => void }) {
   const [sheets, setSheets] = useStore<CostSheet[]>(SHEETS_KEY, noSheets);
-  const [, setCogs] = useStore<Record<string, number>>("fv.v2.feed.cogs", () => ({}));
-  const [, setCosts] = useStore<Record<string, ExtraCosts>>("fv.v2.feed.costs", () => ({}));
+  const [openChanges, setOpenChanges] = useState<string | null>(null);
   const [link, setLink] = useState("");
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -134,12 +40,6 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
     setDraft({ name, url, tabs, tab: 0, header, rows, mapping: guessMapping(header) });
     setDone(null);
   };
-
-  async function fetchSheet(url: string) {
-    const res = await fetch(`/api/sheets?url=${encodeURIComponent(url)}`);
-    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Não foi possível ler a sheet.");
-    return parseCsv(await res.text());
-  }
 
   async function addLink() {
     setError(null);
@@ -173,18 +73,8 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
     }
   }
 
-  function fill(applied: Applied[]) {
-    setCogs((prev) => {
-      const next = { ...prev };
-      for (const a of applied) if (a.cogs !== undefined) next[a.key] = a.cogs;
-      return next;
-    });
-    setCosts((prev) => {
-      const next = { ...prev };
-      for (const a of applied) if (Object.keys(a.extra).length) next[a.key] = { ...(next[a.key] ?? {}), ...a.extra };
-      return next;
-    });
-  }
+  const titles = new Map(items.map((i) => [i.key, i.title]));
+  const fill = (applied: Applied[]) => applyCosts(activeStoreId(), applied, titles);
 
   function save() {
     if (!draft) return;
@@ -198,8 +88,9 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
       header: draft.header,
       rows: draft.rows,
       addedAt: new Date().toISOString(),
+      checkedAt: new Date().toISOString(),
       matched: r.applied.length,
-      total: r.total,
+      total: r.applied.length + r.unmatched.length,
     };
     setSheets((prev) => [...prev, sheet]);
     setDone(`${r.applied.length} produto${r.applied.length === 1 ? "" : "s"} preenchido${r.applied.length === 1 ? "" : "s"} a partir de "${sheet.name}".`);
@@ -210,13 +101,10 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
     setError(null);
     setLoading(s.id);
     try {
-      let rows = s.rows;
-      let header = s.header;
-      if (s.url) ({ header, rows } = splitHeader(await fetchSheet(s.url)));
-      const r = evaluate({ rows, mapping: s.mapping }, find);
-      fill(r.applied);
-      setSheets((prev) => prev.map((p) => (p.id === s.id ? { ...p, header, rows, matched: r.applied.length, total: r.total, addedAt: new Date().toISOString() } : p)));
-      setDone(`${r.applied.length} produto${r.applied.length === 1 ? "" : "s"} atualizado${r.applied.length === 1 ? "" : "s"} a partir de "${s.name}".`);
+      const next = await recheckSheet(activeStoreId(), s);
+      setSheets((prev) => prev.map((p) => (p.id === s.id ? next : p)));
+      const n = next.changes && next.changes !== s.changes ? next.changes.length : 0;
+      setDone(n ? `${n} cotação${n === 1 ? "" : "ões"} nova${n === 1 ? "" : "s"} em "${s.name}".` : `Sem cotações novas em "${s.name}".`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível ler a sheet.");
     } finally {
@@ -244,9 +132,22 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{s.name}</div>
                 <div className="text-xs text-muted-foreground">
-                  {s.matched} de {s.total} linhas ligadas a produtos · {new Date(s.addedAt).toLocaleDateString("pt-PT")}
+                  {s.matched} produto{s.matched === 1 ? "" : "s"} com cotação{s.total > s.matched ? ` · ${s.total - s.matched} sem produto na loja` : ""}
+                  {" · "}lida a {new Date(s.checkedAt ?? s.addedAt).toLocaleDateString("pt-PT")}
+                  {s.url && ` · volta a ler de ${RECHECK_DAYS} em ${RECHECK_DAYS} dias`}
                 </div>
               </div>
+              {!!s.changes?.length && (
+                <button
+                  onClick={() => {
+                    setOpenChanges(openChanges === s.id ? null : s.id);
+                    if (!s.changesSeen) setSheets((prev) => prev.map((p) => (p.id === s.id ? { ...p, changesSeen: true } : p)));
+                  }}
+                  className={cn("rounded-full px-2.5 py-1 text-xs font-medium", s.changesSeen ? "bg-muted text-muted-foreground" : "bg-amber-500/15 text-amber-400")}
+                >
+                  {s.changes.length} cotaç{s.changes.length === 1 ? "ão" : "ões"} nova{s.changes.length === 1 ? "" : "s"}
+                </button>
+              )}
               <button onClick={() => refresh(s)} disabled={loading === s.id} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-muted disabled:opacity-50">
                 <RefreshCw className={cn("size-3.5", loading === s.id && "animate-spin")} /> {s.url ? "Ler outra vez" : "Aplicar outra vez"}
               </button>
@@ -260,6 +161,22 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
               >
                 <Trash2 className="size-4" />
               </button>
+              {openChanges === s.id && s.changes && (
+                <div className="w-full rounded-md border border-border">
+                  <table className="w-full text-xs">
+                    <thead className="text-muted-foreground"><tr><th className="px-2 py-1.5 text-left font-medium">Produto</th><th className="px-2 py-1.5 text-right font-medium">Antes</th><th className="px-2 py-1.5 text-right font-medium">Agora</th></tr></thead>
+                    <tbody>
+                      {s.changes.map((c) => (
+                        <tr key={c.key} className="border-t border-border">
+                          <td className="px-2 py-1.5">{c.title}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">{fmt(c.from)}</td>
+                          <td className={cn("px-2 py-1.5 text-right font-medium tabular-nums", c.from !== null && (c.to > c.from ? "text-red-400" : "text-emerald-400"))}>{fmt(c.to)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -321,7 +238,7 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {FIELDS.map((f) => (
               <label key={f.key} className="text-sm">
                 <span className="font-medium">{f.label}</span> <span className="text-xs text-muted-foreground">{f.hint}</span>
@@ -339,7 +256,7 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
 
           <div className="text-sm">
             <span className="font-medium text-emerald-400">{preview.applied.length} produtos encontrados</span>
-            <span className="text-muted-foreground"> de {preview.total} linhas</span>
+            <span className="text-muted-foreground"> em {preview.lines} linhas{draft.mapping.qty !== null ? " · custo dividido pela quantidade" : ""}{draft.mapping.date !== null ? " · vale a cotação mais recente" : ""}</span>
             {preview.unmatched.length > 0 && (
               <p className="mt-1 text-xs text-muted-foreground">
                 Sem produto na loja: {preview.unmatched.slice(0, 8).join(", ")}{preview.unmatched.length > 8 ? ` e mais ${preview.unmatched.length - 8}` : ""}.
@@ -351,14 +268,14 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
             <div className="max-h-56 overflow-auto rounded-md border border-border">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-card text-muted-foreground">
-                  <tr><th className="px-2 py-1.5 text-left font-medium">Produto</th><th className="px-2 py-1.5 text-right font-medium">COG</th><th className="px-2 py-1.5 text-right font-medium">Envio</th><th className="px-2 py-1.5 text-right font-medium">Taxas</th><th className="px-2 py-1.5 text-right font-medium">Outros</th></tr>
+                  <tr><th className="px-2 py-1.5 text-left font-medium">Produto</th><th className="px-2 py-1.5 text-right font-medium">Custo / un.</th><th className="px-2 py-1.5 text-right font-medium">Envio</th><th className="px-2 py-1.5 text-right font-medium">Taxas</th><th className="px-2 py-1.5 text-right font-medium">Outros</th></tr>
                 </thead>
                 <tbody>
                   {preview.applied.slice(0, 50).map((a, i) => (
                     <tr key={a.key + i} className="border-t border-border">
                       <td className="px-2 py-1.5">{items.find((it) => it.key === a.key)?.title ?? a.key}</td>
                       {[a.cogs, a.extra.shipping, a.extra.fees, a.extra.other].map((v, j) => (
-                        <td key={j} className="px-2 py-1.5 text-right tabular-nums">{v === undefined ? "—" : v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td key={j} className="px-2 py-1.5 text-right tabular-nums">{fmt(v)}</td>
                       ))}
                     </tr>
                   ))}

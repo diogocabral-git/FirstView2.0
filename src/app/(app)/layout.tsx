@@ -1,4 +1,5 @@
 import { DialogHost } from "@/components/ui/dialog";
+import { SheetAutoSync } from "@/components/product-feed/sheet-auto-sync";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { UserDataSync } from "@/components/layout/user-data-sync";
@@ -12,6 +13,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <main className="min-w-0 flex-1 p-4 md:p-6">
           <UserDataSync>{children}</UserDataSync>
           <DialogHost />
+          <SheetAutoSync />
         </main>
       </div>
     </div>
