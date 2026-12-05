@@ -50,13 +50,26 @@ export function groupProducts(products: FeedProduct[]): Item[] {
   return [...map.values()].sort((a, b) => a.title.localeCompare(b.title, "pt"));
 }
 
+/** Taxa do Shopify Payments: cobrada por encomenda, sobre o total, com um valor fixo.
+ *  Aqui conta como uma encomenda só com este produto (o pior caso: o fixo não é dividido). */
+export const FEE_PLAN_KEY = "fv.v2.feed.feeplan";
+export type FeePlan = { plan: "basic" | "grow" | "advanced" | "custom"; pct: number; fixed: number };
+const FEE_PLANS: { key: FeePlan["plan"]; label: string; pct: number; fixed: number }[] = [
+  { key: "basic", label: "Basic · 2% + 0,25", pct: 2, fixed: 0.25 },
+  { key: "grow", label: "Grow · 1,7% + 0,25", pct: 1.7, fixed: 0.25 },
+  { key: "advanced", label: "Advanced · 1,5% + 0,25", pct: 1.5, fixed: 0.25 },
+  { key: "custom", label: "Personalizado", pct: 2, fixed: 0.25 },
+];
+const defaultFeePlan = (): FeePlan => ({ plan: "basic", pct: 2, fixed: 0.25 });
+export const txFee = (price: number | null, p: FeePlan) => (price === null || price <= 0 ? null : Math.round((price * p.pct / 100 + p.fixed) * 100) / 100);
+
 /** Breakeven ROAS (como em breakevenroascalculator.com):
  *  receita sem IVA ÷ (receita sem IVA − custos totais sem IVA).
- *  Custos = COG + envio + taxas de transação + outros. */
-export function breakevenRoas(price: number | null, cogs: number | undefined, extra: ExtraCosts, vat: Vat) {
+ *  Custos = COG + envio + outros (sem IVA) + taxa de transação (não tem IVA). */
+export function breakevenRoas(price: number | null, cogs: number | undefined, extra: ExtraCosts, vat: Vat, fee: number) {
   if (price === null || cogs === undefined || price <= 0) return null;
   const revenue = price / (1 + vat.price / 100);
-  const costs = (cogs + (extra.shipping ?? 0) + (extra.fees ?? 0) + (extra.other ?? 0)) / (1 + vat.costs / 100);
+  const costs = (cogs + (extra.shipping ?? 0) + (extra.other ?? 0)) / (1 + vat.costs / 100) + fee;
   if (costs >= revenue) return Infinity;
   return revenue / (revenue - costs);
 }
@@ -64,6 +77,7 @@ export function breakevenRoas(price: number | null, cogs: number | undefined, ex
 /** Abaixo de 1,6 verde · 1,6 a 1,7 amarelo · acima de 1,7 vermelho. */
 const berTone = (v: number) => (v < 1.6 ? "text-emerald-400" : v <= 1.7 ? "text-amber-400" : "text-red-400");
 
+const fmtPctFee = (v: number) => `${v.toLocaleString("pt-PT", { maximumFractionDigits: 2 })}%`;
 const fmtBer = (v: number) => v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function Collections({ products, onImport }: { products: FeedProduct[]; onImport: () => void }) {
@@ -71,6 +85,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   const [cogs, setCogs] = useStore<Record<string, number>>(COGS_KEY, noCogs);
   const [costs, setCosts] = useStore<Record<string, ExtraCosts>>(COSTS_KEY, noCosts);
   const [vat, setVat] = useStore<Vat>(VAT_KEY, noVat);
+  const [feePlan, setFeePlan] = useStore<FeePlan>(FEE_PLAN_KEY, defaultFeePlan);
   const setExtra = (key: string, field: keyof ExtraCosts, v: number | null) =>
     setCosts((prev) => {
       const cur = { ...(prev[key] ?? {}) };
@@ -200,6 +215,26 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
         <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card px-4 py-3 text-sm">
           <VatSelect label="IVA incluído no preço" value={vat.price} onChange={(v) => setVat({ ...vat, price: v })} />
           <VatSelect label="IVA incluído nos custos" value={vat.costs} onChange={(v) => setVat({ ...vat, costs: v })} />
+          <label className="flex items-center gap-2">
+            <span className="text-muted-foreground">Taxas Shopify Payments</span>
+            <select
+              value={feePlan.plan}
+              onChange={(e) => {
+                const p = FEE_PLANS.find((x) => x.key === e.target.value)!;
+                setFeePlan(p.key === "custom" ? { ...feePlan, plan: "custom" } : { plan: p.key, pct: p.pct, fixed: p.fixed });
+              }}
+              className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary"
+            >
+              {FEE_PLANS.map((p) => <option key={p.key} value={p.key} className="bg-card">{p.label}</option>)}
+            </select>
+          </label>
+          {feePlan.plan === "custom" && (
+            <span className="flex items-center gap-1.5">
+              <input aria-label="Percentagem da taxa" defaultValue={String(feePlan.pct).replace(".", ",")} onBlur={(e) => { const v = parseNumber(e.target.value); if (v !== null && v >= 0) setFeePlan({ ...feePlan, pct: v }); }} className="w-16 rounded-lg border border-border bg-background px-2 py-1.5 text-right text-sm" />
+              <span className="text-muted-foreground">% +</span>
+              <input aria-label="Valor fixo por encomenda" defaultValue={String(feePlan.fixed).replace(".", ",")} onBlur={(e) => { const v = parseNumber(e.target.value); if (v !== null && v >= 0) setFeePlan({ ...feePlan, fixed: v }); }} className="w-16 rounded-lg border border-border bg-background px-2 py-1.5 text-right text-sm" />
+            </span>
+          )}
           <span className="text-xs text-muted-foreground">Para não contar com o IVA, deixa os dois em &quot;Sem IVA&quot;.</span>
         </div>
 
@@ -211,7 +246,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
                 <th className="px-3 py-2.5 text-right font-medium">Preço</th>
                 <th className="w-32 px-2 py-2.5 text-left font-medium">Custo do COG</th>
                 <th className="w-28 px-2 py-2.5 text-left font-medium">Envio</th>
-                <th className="w-28 px-2 py-2.5 text-left font-medium">Taxas</th>
+                <th className="w-28 px-3 py-2.5 text-left font-medium" title="Taxa do Shopify Payments: % do preço + valor fixo por encomenda">Taxa Shopify</th>
                 <th className="w-28 px-2 py-2.5 text-left font-medium">Outros</th>
                 <th className="px-3 py-2.5 text-right font-medium">Custo total</th>
                 <th className="px-4 py-2.5 text-right font-medium" title="Breakeven ROAS: receita ÷ (receita − custos totais), sem IVA">BER</th>
@@ -228,8 +263,9 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
               {list.map((i) => {
                 const cost = cogs[i.key];
                 const extra = costs[i.key] ?? {};
-                const ber = breakevenRoas(i.price, cost, extra, vat);
-                const total = cost === undefined ? null : cost + (extra.shipping ?? 0) + (extra.fees ?? 0) + (extra.other ?? 0);
+                const fee = txFee(i.price, feePlan);
+                const ber = breakevenRoas(i.price, cost, extra, vat, fee ?? 0);
+                const total = cost === undefined ? null : cost + (extra.shipping ?? 0) + (fee ?? 0) + (extra.other ?? 0);
                 return (
                   <tr key={i.key} className="border-b border-border align-top last:border-0">
                     <td className="px-4 py-3">
@@ -264,7 +300,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
                       {cost === undefined && <p className="mt-1 text-xs text-red-400">Preenche o Custo do COG</p>}
                     </td>
                     <td className="px-2 py-3"><MoneyInput label="Envio" value={extra.shipping} onChange={(v) => setExtra(i.key, "shipping", v)} /></td>
-                    <td className="px-2 py-3"><MoneyInput label="Taxas de transação" value={extra.fees} onChange={(v) => setExtra(i.key, "fees", v)} /></td>
+                    <td className="px-3 py-3 tabular-nums text-muted-foreground" title={`${fmtPctFee(feePlan.pct)} do preço + ${fmtMoney(feePlan.fixed)} por encomenda`}>{fee === null ? "—" : fmtMoney(fee)}</td>
                     <td className="px-2 py-3"><MoneyInput label="Outros custos" value={extra.other} onChange={(v) => setExtra(i.key, "other", v)} /></td>
                     <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{total === null ? "" : fmtMoney(total)}</td>
                     <td className="px-4 py-3 text-right font-medium tabular-nums">
@@ -277,7 +313,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
           </table>
         </div>
         <p className="text-xs text-muted-foreground">
-          BER (breakeven ROAS) = receita ÷ (receita − custos totais), com o IVA retirado conforme escolhido acima. Custos totais = COG + envio + taxas + outros.
+          BER (breakeven ROAS) = receita ÷ (receita − custos totais), com o IVA retirado conforme escolhido acima. Custos totais = COG + envio + taxa Shopify + outros. A taxa é a de uma encomenda só com este produto: com mais artigos na encomenda, o valor fixo divide-se e o custo por produto desce.
           Abaixo deste ROAS o produto dá prejuízo nos anúncios.
         </p>
       </div>

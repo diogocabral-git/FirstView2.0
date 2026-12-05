@@ -42,7 +42,6 @@ export const FIELDS: { key: Field; label: string; hint: string; tests: RegExp[] 
   { key: "qty", label: "Quantidade", hint: "opcional: divide o custo", tests: [/产品总数|数量|总数/, /qty|quantity|quantidade|qtd|units/] },
   { key: "date", label: "Data", hint: "opcional: vale a mais recente", tests: [/付款时间|下单时间|时间|日期/, /date|data|time|paid/] },
   { key: "shipping", label: "Envio", hint: "opcional", tests: [/运费/, /envio|shipping|portes|frete|transporte/] },
-  { key: "fees", label: "Taxas", hint: "opcional", tests: [/手续费/, /taxa|fee/] },
   { key: "other", label: "Outros", hint: "opcional", tests: [/outro|other|extra|embalagem|packag/] },
 ];
 

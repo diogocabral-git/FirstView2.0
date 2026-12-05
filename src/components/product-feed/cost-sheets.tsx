@@ -268,13 +268,13 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
             <div className="max-h-56 overflow-auto rounded-md border border-border">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-card text-muted-foreground">
-                  <tr><th className="px-2 py-1.5 text-left font-medium">Produto</th><th className="px-2 py-1.5 text-right font-medium">Custo / un.</th><th className="px-2 py-1.5 text-right font-medium">Envio</th><th className="px-2 py-1.5 text-right font-medium">Taxas</th><th className="px-2 py-1.5 text-right font-medium">Outros</th></tr>
+                  <tr><th className="px-2 py-1.5 text-left font-medium">Produto</th><th className="px-2 py-1.5 text-right font-medium">Custo / un.</th><th className="px-2 py-1.5 text-right font-medium">Envio</th><th className="px-2 py-1.5 text-right font-medium">Outros</th></tr>
                 </thead>
                 <tbody>
                   {preview.applied.slice(0, 50).map((a, i) => (
                     <tr key={a.key + i} className="border-t border-border">
                       <td className="px-2 py-1.5">{items.find((it) => it.key === a.key)?.title ?? a.key}</td>
-                      {[a.cogs, a.extra.shipping, a.extra.fees, a.extra.other].map((v, j) => (
+                      {[a.cogs, a.extra.shipping, a.extra.other].map((v, j) => (
                         <td key={j} className="px-2 py-1.5 text-right tabular-nums">{fmt(v)}</td>
                       ))}
                     </tr>
