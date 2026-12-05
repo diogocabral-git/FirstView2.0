@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils";
 import { activeStoreId, useStore } from "@/lib/store";
 import { parseCsv, type FeedProduct } from "@/lib/product-feed";
 import {
-  FIELDS, RECHECK_DAYS, SHEETS_KEY, applyCosts, evaluate, fetchSheet, guessMapping, matcher, recheckSheet, splitHeader,
-  type Applied, type CostSheet, type Item, type Mapping,
+  FIELDS, RECHECK_DAYS, SHEETS_KEY, applyCosts, evaluate, fetchSheetTabs, guessMapping, matcher, mergeTabs, readXlsxTabs, recheckSheet, splitHeader,
+  type Applied, type Tab, type CostSheet, type Item, type Mapping,
 } from "@/lib/cost-sheets";
 import { askConfirm } from "@/components/ui/dialog";
 
@@ -21,7 +21,13 @@ const noSheets = (): CostSheet[] => [];
 const uid = () => Math.random().toString(36).slice(2, 10);
 const fmt = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
-type Draft = { name: string; url?: string; tabs: { name: string; data: string[][] }[]; tab: number; header: string[]; rows: string[][]; mapping: Mapping };
+/** tab = -1: todas as abas juntas. */
+type Draft = { name: string; url?: string; tabs: Tab[]; tab: number; used: number; header: string[]; rows: string[][]; mapping: Mapping };
+
+function pick(tabs: Tab[], tab: number) {
+  if (tab === -1) return mergeTabs(tabs);
+  return { ...splitHeader(tabs[tab]?.data ?? []), used: 1 };
+}
 
 export function CostSheets({ items, products, onClose }: { items: Item[]; products: FeedProduct[]; onClose: () => void }) {
   const [sheets, setSheets] = useStore<CostSheet[]>(SHEETS_KEY, noSheets);
@@ -35,9 +41,10 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
   const find = matcher(items, products);
 
   const startDraft = (name: string, tabs: Draft["tabs"], url?: string) => {
-    const { header, rows } = splitHeader(tabs[0]?.data ?? []);
+    const tab = tabs.length > 1 && mergeTabs(tabs).used > 1 ? -1 : 0;
+    const { header, rows, used } = pick(tabs, tab);
     if (!header.length) throw new Error("A sheet está vazia.");
-    setDraft({ name, url, tabs, tab: 0, header, rows, mapping: guessMapping(header) });
+    setDraft({ name, url, tabs, tab, used, header, rows, mapping: guessMapping(header) });
     setDone(null);
   };
 
@@ -45,8 +52,7 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
     setError(null);
     setLoading("link");
     try {
-      const data = await fetchSheet(link.trim());
-      startDraft("Google Sheet", [{ name: "Sheet", data }], link.trim());
+      startDraft("Google Sheet", await fetchSheetTabs(link.trim()), link.trim());
       setLink("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível ler a sheet.");
@@ -60,9 +66,7 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
     setLoading("file");
     try {
       if (/\.xlsx$/i.test(file.name)) {
-        const { default: readXlsxFile } = await import("read-excel-file/browser");
-        const tabs = await readXlsxFile(file);
-        startDraft(file.name, tabs.map((t) => ({ name: t.sheet, data: t.data.map((r) => r.map((c) => (c === null || c === undefined ? "" : c instanceof Date ? c.toISOString().slice(0, 10) : String(c)))) })));
+        startDraft(file.name, await readXlsxTabs(file));
       } else {
         startDraft(file.name, [{ name: file.name, data: parseCsv(await file.text()) }]);
       }
@@ -82,8 +86,12 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
     fill(r.applied);
     const sheet: CostSheet = {
       id: uid(),
-      name: draft.tabs.length > 1 ? `${draft.name} · ${draft.tabs[draft.tab].name}` : draft.name,
+      name:
+        draft.tabs.length < 2 ? draft.name
+        : draft.tab === -1 ? `${draft.name} · ${draft.used} abas`
+        : `${draft.name} · ${draft.tabs[draft.tab].name}`,
       url: draft.url,
+      ...(draft.url && draft.tab !== -1 ? { allTabs: false, tabName: draft.tabs[draft.tab]?.name } : {}),
       mapping: draft.mapping,
       header: draft.header,
       rows: draft.rows,
@@ -222,16 +230,17 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
             <div className="font-medium">{draft.name}</div>
             {draft.tabs.length > 1 && (
               <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                Folha
+                Aba
                 <select
                   value={draft.tab}
                   onChange={(e) => {
                     const tab = Number(e.target.value);
-                    const { header, rows } = splitHeader(draft.tabs[tab].data);
-                    setDraft({ ...draft, tab, header, rows, mapping: guessMapping(header) });
+                    const { header, rows, used } = pick(draft.tabs, tab);
+                    setDraft({ ...draft, tab, used, header, rows, mapping: guessMapping(header) });
                   }}
                   className="rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground"
                 >
+                  <option value={-1}>Todas as abas ({mergeTabs(draft.tabs).used} com as mesmas colunas)</option>
                   {draft.tabs.map((t, i) => <option key={t.name + i} value={i}>{t.name}</option>)}
                 </select>
               </label>

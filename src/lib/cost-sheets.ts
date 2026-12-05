@@ -5,7 +5,7 @@
 // (产品名称 = nome do produto, 产品总数 = quantidade, price = custo da linha, 付款时间 = data).
 
 import { readStoreFor, writeStoreFor, STORES_KEY, type Store } from "./store";
-import { FEED_KEY, parseCsv, type FeedProduct } from "./product-feed";
+import { FEED_KEY, type FeedProduct } from "./product-feed";
 import { parseNumber } from "@/components/profit-sheet/format";
 
 export const SHEETS_KEY = "fv.v2.feed.sheets";
@@ -25,6 +25,9 @@ export type CostSheet = {
   mapping: Mapping;
   rows: string[][];
   header: string[];
+  /** Com link: lê todas as abas e junta-as (por omissão). false = só a aba `tabName`. */
+  allTabs?: boolean;
+  tabName?: string;
   addedAt: string;
   checkedAt?: string;
   matched: number;
@@ -178,10 +181,58 @@ export function applyCosts(storeId: string, applied: Applied[], titles: Map<stri
   return changes;
 }
 
-export async function fetchSheet(url: string) {
+export type Tab = { name: string; data: string[][] };
+
+/** Nome de coluna para comparar (mantém letras chinesas). */
+const colKey = (h: string) => lower(h).replace(/\s+/g, " ");
+
+const cellText = (c: unknown) =>
+  c === null || c === undefined ? "" : c instanceof Date ? c.toISOString().slice(0, 16).replace("T", " ") : String(c);
+
+/** Todas as abas de um ficheiro Excel. */
+export async function readXlsxTabs(input: Blob): Promise<Tab[]> {
+  const { default: readXlsxFile } = await import("read-excel-file/browser");
+  const tabs = await readXlsxFile(input as File);
+  return tabs.map((t) => ({ name: t.sheet, data: t.data.map((r) => r.map(cellText)) }));
+}
+
+/** Todas as abas de uma Google Sheet partilhada. */
+export async function fetchSheetTabs(url: string): Promise<Tab[]> {
   const res = await fetch(`/api/sheets?url=${encodeURIComponent(url)}`);
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Não foi possível ler a sheet.");
-  return parseCsv(await res.text());
+  return readXlsxTabs(await res.blob());
+}
+
+/**
+ * Junta as abas com as mesmas colunas da primeira (ex.: uma aba por dia de encomendas).
+ * As colunas são ligadas pelo nome, por isso a ordem pode variar de aba para aba.
+ */
+export function mergeTabs(tabs: Tab[]) {
+  let header: string[] = [];
+  const rows: string[][] = [];
+  let used = 0;
+  for (const t of tabs) {
+    const part = splitHeader(t.data);
+    if (!part.header.length) continue;
+    if (!header.length) header = part.header;
+    const names = header.map(colKey);
+    const at = new Map(part.header.map((h, i) => [colKey(h), i] as const));
+    const found = names.filter((n) => n && at.has(n)).length;
+    if (found < Math.max(2, Math.ceil(names.filter(Boolean).length * 0.8))) continue;
+    used++;
+    for (const r of part.rows) rows.push(names.map((n) => (at.has(n) ? r[at.get(n)!] ?? "" : "")));
+  }
+  return { header, rows, used };
+}
+
+/** Lê outra vez as linhas de uma sheet com link. */
+async function readLinked(sheet: CostSheet) {
+  const tabs = await fetchSheetTabs(sheet.url!);
+  if (sheet.allTabs === false) {
+    const tab = tabs.find((t) => t.name === sheet.tabName) ?? tabs[0];
+    return { ...splitHeader(tab?.data ?? []), used: 1 };
+  }
+  return mergeTabs(tabs);
 }
 
 /** Produtos da loja (site + CSV), para ligar às linhas das sheets. */
@@ -197,14 +248,27 @@ export function storeItems(storeId: string) {
 /** Volta a ler uma sheet com link e atualiza as cotações da loja. */
 export async function recheckSheet(storeId: string, sheet: CostSheet): Promise<CostSheet> {
   let { header, rows } = sheet;
-  if (sheet.url) ({ header, rows } = splitHeader(await fetchSheet(sheet.url)));
+  let mapping = sheet.mapping;
+  let name = sheet.name;
+  if (sheet.url) {
+    let used: number;
+    ({ header, rows, used } = await readLinked(sheet));
+    name = name.replace(/· \d+ abas$/, `· ${used} abas`);
+    // As colunas escolhidas seguem o nome, caso a ordem tenha mudado.
+    const at = new Map(header.map((h, i) => [colKey(h), i] as const));
+    mapping = Object.fromEntries(
+      Object.entries(sheet.mapping).map(([f, i]) => [f, i === null ? null : at.get(colKey(sheet.header[i] ?? "")) ?? (i < header.length ? i : null)]),
+    ) as Mapping;
+  }
   const { items, products } = storeItems(storeId);
-  const r = evaluate({ rows, mapping: sheet.mapping }, matcher(items, products));
+  const r = evaluate({ rows, mapping }, matcher(items, products));
   const changes = applyCosts(storeId, r.applied, new Map(items.map((i) => [i.key, i.title])));
   return {
     ...sheet,
+    name,
     header,
     rows,
+    mapping,
     matched: r.applied.length,
     total: r.applied.length + r.unmatched.length,
     checkedAt: new Date().toISOString(),

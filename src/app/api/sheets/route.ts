@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-// Lê uma Google Sheet partilhada ("qualquer pessoa com o link") como CSV.
+// Lê uma Google Sheet partilhada ("qualquer pessoa com o link") como Excel, com todas as abas.
 // Corre no servidor porque o browser não pode pedir o ficheiro diretamente à Google.
 // Só aceita links de docs.google.com/spreadsheets.
 
@@ -13,8 +13,7 @@ function exportUrl(raw: string | null) {
     if (url.protocol !== "https:" || url.hostname !== "docs.google.com") return null;
     const id = url.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/)?.[1];
     if (!id) return null;
-    const gid = url.searchParams.get("gid") ?? url.hash.match(/gid=(\d+)/)?.[1] ?? "0";
-    return `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${encodeURIComponent(gid)}`;
+    return `https://docs.google.com/spreadsheets/d/${id}/export?format=xlsx`;
   } catch {
     return null;
   }
@@ -29,9 +28,11 @@ export async function GET(req: Request) {
     if (!res.ok || type.includes("text/html")) {
       return NextResponse.json({ error: "Não foi possível abrir a sheet. Confirma que está partilhada como \"Qualquer pessoa com o link\"." }, { status: 400 });
     }
-    const text = await res.text();
-    if (text.length > 5_000_000) return NextResponse.json({ error: "A sheet é demasiado grande." }, { status: 400 });
-    return new NextResponse(text, { headers: { "content-type": "text/csv; charset=utf-8" } });
+    const body = await res.arrayBuffer();
+    if (body.byteLength > 20_000_000) return NextResponse.json({ error: "A sheet é demasiado grande." }, { status: 400 });
+    return new NextResponse(body, {
+      headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+    });
   } catch {
     return NextResponse.json({ error: "Não foi possível ler a sheet." }, { status: 502 });
   }
