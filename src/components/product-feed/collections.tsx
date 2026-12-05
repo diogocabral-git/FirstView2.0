@@ -19,16 +19,16 @@ export const SITE_KEY = "fv.v2.feed.site";
 const REFRESH_DAYS = 4;
 export type SiteSync = { url: string; syncedAt: string | null; data: SyncResult | null };
 export const noSite = (): SiteSync => ({ url: "", syncedAt: null, data: null });
-const COSTS_KEY = "fv.v2.feed.costs";
-const VAT_KEY = "fv.v2.feed.vat";
+export const COSTS_KEY = "fv.v2.feed.costs";
+export const VAT_KEY = "fv.v2.feed.vat";
 const ALL_PRODUCTS = "__all";
 const noCollections = (): Collection[] => [];
 const noSheetList = (): CostSheet[] => [];
 const noCogs = (): Record<string, number> => ({});
-type ExtraCosts = { shipping?: number; fees?: number; other?: number };
+export type ExtraCosts = { shipping?: number; fees?: number; other?: number };
 const noCosts = (): Record<string, ExtraCosts> => ({});
-type Vat = { price: number; costs: number };
-const noVat = (): Vat => ({ price: 0, costs: 0 });
+export type Vat = { price: number; costs: number };
+export const noVat = (): Vat => ({ price: 0, costs: 0 });
 const VAT_RATES = [0, 25, 24, 23, 21, 20, 19, 10, 9, 7, 6];
 
 /** Um produto da loja (as variantes da Shopify juntas pelo handle). */
@@ -60,7 +60,7 @@ const FEE_PLANS: { key: FeePlan["plan"]; label: string; pct: number; fixed: numb
   { key: "advanced", label: "Advanced · 1,5% + 0,25", pct: 1.5, fixed: 0.25 },
   { key: "custom", label: "Personalizado", pct: 2, fixed: 0.25 },
 ];
-const defaultFeePlan = (): FeePlan => ({ plan: "basic", pct: 2, fixed: 0.25 });
+export const defaultFeePlan = (): FeePlan => ({ plan: "basic", pct: 2, fixed: 0.25 });
 export const txFee = (price: number | null, p: FeePlan) => (price === null || price <= 0 ? null : Math.round((price * p.pct / 100 + p.fixed) * 100) / 100);
 
 /** Breakeven ROAS (como em breakevenroascalculator.com):

@@ -1,0 +1,239 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { ChevronDown, ImageOff } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { readStoreFor, setActiveStore, useMounted, type Store } from "@/lib/store";
+import { FEED_KEY, type FeedProduct } from "@/lib/product-feed";
+import { fmtMoney } from "@/components/profit-sheet/format";
+import { useStores } from "@/components/cases/store-overview";
+import {
+  COGS_KEY, COLLECTIONS_KEY, COSTS_KEY, FEE_PLAN_KEY, SITE_KEY, VAT_KEY,
+  breakevenRoas, defaultFeePlan, groupProducts, noSite, noVat, txFee,
+  type Collection, type ExtraCosts, type FeePlan, type Item, type SiteSync, type Vat,
+} from "./collections";
+
+// Alertas BER: em cada loja, os produtos com Breakeven ROAS fora do ideal (1,6 a 1,7),
+// agrupados pela coleção a que pertencem. O BER é calculado como no Product Feed.
+
+export const BER_MIN = 1.6;
+export const BER_MAX = 1.7;
+
+type Side = "above" | "below";
+export type BerRow = { item: Item; ber: number; side: Side; total: number; collections: string[] };
+export type StoreBer = { store: Store; rows: BerRow[]; above: number; below: number; noCost: number; checked: number };
+
+const NO_COLLECTION = "Sem coleção";
+
+/** Produtos de uma loja com BER fora do intervalo ideal. */
+export function storeBer(store: Store): StoreBer {
+  const products = readStoreFor<FeedProduct[]>(FEED_KEY, store.id, () => []);
+  const site = readStoreFor<SiteSync>(SITE_KEY, store.id, noSite);
+  const own = readStoreFor<Collection[]>(COLLECTIONS_KEY, store.id, () => []);
+  const cogs = readStoreFor<Record<string, number>>(COGS_KEY, store.id, () => ({}));
+  const costs = readStoreFor<Record<string, ExtraCosts>>(COSTS_KEY, store.id, () => ({}));
+  const vat = readStoreFor<Vat>(VAT_KEY, store.id, noVat);
+  const plan = readStoreFor<FeePlan>(FEE_PLAN_KEY, store.id, defaultFeePlan);
+
+  // Mesmos produtos do Product Feed: CSV + site, juntos pelo handle.
+  const merged = new Map(groupProducts(products).map((i) => [i.key, i]));
+  for (const p of site.data?.products ?? []) merged.set(p.handle, { key: p.handle, title: p.title, image: p.image, price: p.price, variants: p.variants });
+
+  const inCollections = new Map<string, string[]>();
+  for (const c of [...(site.data?.collections ?? []).map((c) => ({ name: c.title, productIds: c.products })), ...own]) {
+    for (const k of c.productIds) inCollections.set(k, [...(inCollections.get(k) ?? []), c.name]);
+  }
+
+  const rows: BerRow[] = [];
+  let noCost = 0;
+  let checked = 0;
+  for (const item of merged.values()) {
+    const cost = cogs[item.key];
+    if (item.price === null || item.price <= 0) continue;
+    if (cost === undefined) {
+      noCost++;
+      continue;
+    }
+    checked++;
+    const extra = costs[item.key] ?? {};
+    const fee = txFee(item.price, plan) ?? 0;
+    const ber = breakevenRoas(item.price, cost, extra, vat, fee);
+    if (ber === null) continue;
+    const r = Math.round(ber * 100) / 100;
+    if (r >= BER_MIN && r <= BER_MAX) continue;
+    rows.push({
+      item,
+      ber,
+      side: r > BER_MAX ? "above" : "below",
+      total: cost + (extra.shipping ?? 0) + fee + (extra.other ?? 0),
+      collections: [...new Set(inCollections.get(item.key) ?? [])],
+    });
+  }
+  rows.sort((a, b) => b.ber - a.ber);
+  return {
+    store,
+    rows,
+    above: rows.filter((r) => r.side === "above").length,
+    below: rows.filter((r) => r.side === "below").length,
+    noCost,
+    checked,
+  };
+}
+
+const fmtBer = (v: number) => (Number.isFinite(v) ? v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "∞");
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Número no menu: quantos produtos estão fora do ideal em todas as lojas. */
+export function BerBadge() {
+  return useMounted() ? <BadgeCount /> : null;
+}
+
+function BadgeCount() {
+  const { tick, stores } = useStores();
+  const count = useMemo(() => {
+    void tick;
+    return stores.reduce((n, s) => n + storeBer(s).rows.length, 0);
+  }, [tick, stores]);
+  if (!count) return null;
+  return <span className="ml-auto rounded-full bg-amber-500/20 px-1.5 text-xs font-medium tabular-nums text-amber-400">{count}</span>;
+}
+
+export function BerAlerts() {
+  const mounted = useMounted();
+  if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
+  return <Inner />;
+}
+
+function Inner() {
+  const { tick, stores } = useStores();
+  const [filter, setFilter] = useState<"all" | Side>("all");
+  const data = useMemo(() => {
+    void tick;
+    return stores.map(storeBer);
+  }, [tick, stores]);
+  const above = data.reduce((n, d) => n + d.above, 0);
+  const below = data.reduce((n, d) => n + d.below, 0);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Alertas BER</h1>
+          <p className="text-muted-foreground">
+            Produtos com Breakeven ROAS fora do ideal ({fmtBer(BER_MIN)} a {fmtBer(BER_MAX)}), por loja e coleção.
+          </p>
+        </div>
+        <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
+          {([
+            ["all", `Todos (${above + below})`],
+            ["above", `Acima de ${fmtBer(BER_MAX)} (${above})`],
+            ["below", `Abaixo de ${fmtBer(BER_MIN)} (${below})`],
+          ] as const).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setFilter(k)}
+              className={cn("rounded-md px-3 py-1.5", filter === k ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {data.map((d) => <StoreSection key={d.store.id} data={d} filter={filter} />)}
+    </div>
+  );
+}
+
+function StoreSection({ data, filter }: { data: StoreBer; filter: "all" | Side }) {
+  const [open, setOpen] = useState(true);
+  const rows = data.rows.filter((r) => filter === "all" || r.side === filter);
+  // Um produto aparece em cada coleção a que pertence.
+  const groups = new Map<string, BerRow[]>();
+  for (const r of rows) for (const c of r.collections.length ? r.collections : [NO_COLLECTION]) groups.set(c, [...(groups.get(c) ?? []), r]);
+  const ordered = [...groups].sort(([a, ra], [b, rb]) => (a === NO_COLLECTION ? 1 : b === NO_COLLECTION ? -1 : rb.length - ra.length || a.localeCompare(b, "pt")));
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-border bg-card">
+      <button onClick={() => setOpen(!open)} className="flex w-full flex-wrap items-center justify-between gap-3 p-5 text-left">
+        <div>
+          <div className="text-lg font-semibold">{data.store.name || "Loja"}</div>
+          <div className="text-sm text-muted-foreground">
+            {data.rows.length
+              ? `${plural(data.rows.length, "produto fora do ideal", "produtos fora do ideal")} em ${plural(data.checked, "produto com custo", "produtos com custo")}`
+              : data.checked
+                ? `Todos os ${data.checked} produtos com custo estão entre ${fmtBer(BER_MIN)} e ${fmtBer(BER_MAX)}`
+                : "Ainda não há produtos com Custo do COG"}
+            {data.noCost > 0 && <span className="text-amber-400"> · {plural(data.noCost, "sem Custo do COG", "sem Custo do COG")}</span>}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-sm">
+          <span className="rounded-md bg-red-500/15 px-2.5 py-1 font-medium text-red-400">{data.above} acima de {fmtBer(BER_MAX)}</span>
+          <span className="rounded-md bg-sky-500/15 px-2.5 py-1 font-medium text-sky-400">{data.below} abaixo de {fmtBer(BER_MIN)}</span>
+          <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+        </div>
+      </button>
+
+      {open && rows.length > 0 && (
+        <div className="space-y-4 border-t border-border p-5">
+          {ordered.map(([name, list]) => (
+            <div key={name}>
+              <div className="mb-2 flex items-baseline gap-2">
+                <h3 className="font-medium">{name}</h3>
+                <span className="text-sm text-muted-foreground">{plural(list.length, "produto", "produtos")}</span>
+              </div>
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full min-w-[640px] table-fixed text-sm">
+                  <thead className="text-muted-foreground">
+                    <tr className="border-b border-border">
+                      <th className="px-3 py-2 text-left font-medium">Produto</th>
+                      <th className="w-28 px-3 py-2 text-right font-medium">Preço</th>
+                      <th className="w-32 px-3 py-2 text-right font-medium">Custo total</th>
+                      <th className="w-24 px-3 py-2 text-right font-medium">BER</th>
+                      <th className="w-36 px-3 py-2 text-right font-medium">Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((r) => (
+                      <tr key={r.item.key} className="border-b border-border last:border-0">
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-3">
+                            {r.item.image ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={r.item.image} alt="" className="size-8 shrink-0 rounded bg-muted object-cover" />
+                            ) : (
+                              <span className="flex size-8 shrink-0 items-center justify-center rounded bg-muted"><ImageOff className="size-3.5 text-muted-foreground" /></span>
+                            )}
+                            <span className="line-clamp-2">{r.item.title}</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(r.item.price ?? 0)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(r.total)}</td>
+                        <td className={cn("px-3 py-2 text-right font-semibold tabular-nums", r.side === "above" ? "text-red-400" : "text-sky-400")}>{fmtBer(r.ber)}</td>
+                        <td className="px-3 py-2 text-right">
+                          <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", r.side === "above" ? "bg-red-500/15 text-red-400" : "bg-sky-500/15 text-sky-400")}>
+                            {r.side === "above" ? `Acima de ${fmtBer(BER_MAX)}` : `Abaixo de ${fmtBer(BER_MIN)}`}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+          <div className="text-right">
+            <Link
+              href="/product-feed#loja"
+              onClick={() => setActiveStore(data.store.id)}
+              className="text-sm font-medium text-primary hover:underline"
+            >
+              Corrigir custos no Product Feed →
+            </Link>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

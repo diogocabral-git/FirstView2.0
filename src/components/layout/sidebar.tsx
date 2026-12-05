@@ -8,6 +8,7 @@ import { Eye, Menu, X } from "lucide-react";
 import { navigation } from "@/lib/nav";
 import { APPROVALS_HREF, canSee, useAccess } from "@/lib/access";
 import { PendingBadge } from "@/components/cases/approvals";
+import { BerBadge } from "@/components/product-feed/ber-alerts";
 import { cn } from "@/lib/utils";
 import { AccountMenu } from "./account-menu";
 
@@ -47,6 +48,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
                     <item.icon className="size-4" />
                     {item.label}
                     {item.href === APPROVALS_HREF && <PendingBadge />}
+                    {item.href === "/ber-alerts" && <BerBadge />}
                   </Link>
                 </li>
               );
