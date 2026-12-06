@@ -217,7 +217,7 @@ function MemberForm({ initial, canSetAdmin, firstMember, onCancel, onSaved }: { 
           <span className="text-sm">
             <span className="font-medium">Administrador</span>
             <span className="block text-muted-foreground">
-              Vê todas as secções (menos Aprovações) e pode criar utilizadores e dar-lhes acesso a qualquer secção. Não vê que conta o criou.
+              Vê todas as secções, incluindo Aprovações, e pode criar utilizadores e dar-lhes acesso a qualquer secção. Não vê que conta o criou.
             </span>
           </span>
         </button>

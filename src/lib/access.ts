@@ -1,7 +1,7 @@
 "use client";
 
 // Que secções a pessoa com sessão pode ver.
-// Dono (ou modo demo): tudo. Administrador: tudo menos Aprovações, e gere os utilizadores.
+// Dono (ou modo demo) e administrador: tudo, incluindo Aprovações e gerir os utilizadores.
 // Utilizador da equipa: só as secções que lhe deram.
 
 import { useSyncExternalStore } from "react";
@@ -46,7 +46,7 @@ export function sectionOf(pathname: string) {
 
 export function canSee(access: Access, href: string) {
   if (access.role === "owner" || access.role === "demo") return true;
-  if (access.role === "member" && access.admin) return href !== APPROVALS_HREF;
+  if (access.role === "member" && access.admin) return true;
   if (access.role === "member") return !OWNER_ONLY.includes(href) && access.allowed.includes(href);
   return false;
 }
