@@ -37,14 +37,14 @@ export function UserDataSync({ children }: { children: React.ReactNode }) {
       const user = auth.user;
       if (!user) return;
       // Dono ou utilizador da equipa de outra conta?
-      const { data: membership } = await supabase.from("team_members").select("allowed, active").eq("member_id", user.id).maybeSingle();
+      const { data: membership } = await supabase.from("team_members").select("allowed, active, admin").eq("member_id", user.id).maybeSingle();
       if (cancelled) return;
       if (membership && !membership.active) {
         setAccess({ role: "revoked" });
         setReady(true);
         return;
       }
-      setAccess(membership ? { role: "member", allowed: (membership.allowed as string[]) ?? [] } : { role: "owner" });
+      setAccess(membership ? { role: "member", allowed: (membership.allowed as string[]) ?? [], admin: !!membership.admin } : { role: "owner" });
       const { data, error } = await supabase.from("user_data").select("key, value");
       if (cancelled) return;
       if (error) {
@@ -118,7 +118,7 @@ function AccessGate({ children }: { children: React.ReactNode }) {
       <Lock className="mx-auto size-8 text-muted-foreground" />
       <p className="mt-3 font-medium">{access.role === "revoked" ? "A tua conta já não tem acesso" : "Não tens acesso a esta secção"}</p>
       <p className="mt-1 text-sm text-muted-foreground">
-        {access.role === "revoked" ? "Fala com o dono da conta se precisares de voltar a entrar." : "Pede ao dono da conta para te dar acesso."}
+        {access.role === "revoked" ? "Fala com quem te deu acesso se precisares de voltar a entrar." : "Pede acesso a quem gere os utilizadores."}
       </p>
       {home && (
         <Link href={home} className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Ir para o início</Link>

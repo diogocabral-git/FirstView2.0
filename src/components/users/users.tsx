@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Check, Minus, Pencil, Plus, Shield, Trash2, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { navigation } from "@/lib/nav";
-import { grantableItems, OWNER_ONLY, useAccess } from "@/lib/access";
+import { canManageUsers, grantableItems, OWNER_ONLY, useAccess } from "@/lib/access";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { useUsername } from "@/lib/supabase/use-username";
 import { createMember, listMembers, removeMember, updateMember, type Member } from "@/lib/team";
@@ -36,9 +36,12 @@ export function Users() {
   }, []);
   useEffect(reload, [reload]);
 
-  if (access.role === "member" || access.role === "revoked") {
-    return <p className="text-muted-foreground">Só o dono da conta pode gerir os utilizadores.</p>;
+  if (!canManageUsers(access)) {
+    return <p className="text-muted-foreground">Não tens acesso à gestão de utilizadores.</p>;
   }
+  // O administrador gere a equipa mas não vê de que conta é nem quem o criou.
+  const isAdmin = access.role === "member";
+  const others = members?.filter((m) => !(isAdmin && m.username === me)) ?? null;
 
   return (
     <div className="space-y-6">
@@ -65,6 +68,8 @@ export function Users() {
       {editing && (
         <MemberForm
           initial={editing === "new" ? null : editing}
+          canSetAdmin={!isAdmin}
+          firstMember={!members?.length}
           onCancel={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -77,8 +82,8 @@ export function Users() {
         <div className="flex items-center gap-3 p-4">
           <span className="flex size-9 items-center justify-center rounded-full bg-primary/15 text-primary"><Shield className="size-4" /></span>
           <div className="min-w-0 flex-1">
-            <p className="truncate font-medium">{me ?? "Tu"} <span className="ml-1 rounded bg-primary/15 px-1.5 py-0.5 text-xs font-normal text-primary">Dono</span></p>
-            <p className="text-sm text-muted-foreground">Acesso a tudo, incluindo gerir utilizadores</p>
+            <p className="truncate font-medium">{me ?? "Tu"} <span className="ml-1 rounded bg-primary/15 px-1.5 py-0.5 text-xs font-normal text-primary">{isAdmin ? "Administrador" : "Dono"}</span></p>
+            <p className="text-sm text-muted-foreground">{isAdmin ? "Acesso a todas as secções e gestão dos utilizadores" : "Acesso a tudo, incluindo gerir utilizadores"}</p>
           </div>
         </div>
 
@@ -88,12 +93,12 @@ export function Users() {
           </p>
         )}
         {members === null && !loadError && <div className="h-16 animate-pulse" />}
-        {members?.length === 0 && (
+        {others?.length === 0 && (
           <p className="p-6 text-center text-sm text-muted-foreground">
             Ainda não há outros utilizadores. <button onClick={() => setEditing("new")} className="text-primary hover:underline">Criar o primeiro</button>
           </p>
         )}
-        {members?.map((m) =>
+        {others?.map((m) =>
           removing === m.id ? (
             <RemoveConfirm
               key={m.id}
@@ -108,15 +113,20 @@ export function Users() {
             <div key={m.id} className="flex items-center gap-3 p-4">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"><UserRound className="size-4" /></span>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{m.username}</p>
-                <p className="truncate text-sm text-muted-foreground">{summary(m.allowed)}</p>
+                <p className="truncate font-medium">
+                  {m.username}
+                  {m.admin && <span className="ml-1.5 rounded bg-primary/15 px-1.5 py-0.5 text-xs font-normal text-primary">Administrador</span>}
+                </p>
+                <p className="truncate text-sm text-muted-foreground">{m.admin ? "Todas as secções e gestão dos utilizadores" : summary(m.allowed)}</p>
               </div>
+              {!(isAdmin && m.admin) && <>
               <button onClick={() => setEditing(m)} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-sm hover:bg-muted">
                 <Pencil className="size-3.5" /> <span className="hidden sm:inline">Acesso</span>
               </button>
               <button aria-label={`Remover ${m.username}`} onClick={() => setRemoving(m.id)} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-red-400">
                 <Trash2 className="size-4" />
               </button>
+              </>}
             </div>
           ),
         )}
@@ -155,7 +165,8 @@ function RemoveConfirm({ member, onCancel, onDone }: { member: Member; onCancel:
 
 const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
 
-function MemberForm({ initial, onCancel, onSaved }: { initial: Member | null; onCancel: () => void; onSaved: () => void }) {
+function MemberForm({ initial, canSetAdmin, firstMember, onCancel, onSaved }: { initial: Member | null; canSetAdmin: boolean; firstMember: boolean; onCancel: () => void; onSaved: () => void }) {
+  const [admin, setAdmin] = useState(initial ? !!initial.admin : canSetAdmin && firstMember);
   const [username, setUsername] = useState(initial?.username ?? "");
   const [password, setPassword] = useState("");
   const [allowed, setAllowed] = useState<Set<string>>(new Set(initial?.allowed ?? []));
@@ -174,7 +185,8 @@ function MemberForm({ initial, onCancel, onSaved }: { initial: Member | null; on
     setBusy(true);
     setError(null);
     const list = ALL.filter((h) => allowed.has(h));
-    const err = initial ? await updateMember(initial.id, list) : await createMember(username, password, list);
+    const flag = canSetAdmin ? admin : undefined;
+    const err = initial ? await updateMember(initial.id, list, flag) : await createMember(username, password, list, flag ?? false);
     setBusy(false);
     if (err) setError(err);
     else onSaved();
@@ -199,9 +211,21 @@ function MemberForm({ initial, onCancel, onSaved }: { initial: Member | null; on
         </div>
       )}
 
-      <div className="space-y-3">
+      {canSetAdmin && (
+        <button type="button" onClick={() => setAdmin(!admin)} className={cn("flex w-full items-start gap-3 rounded-lg border p-3 text-left", admin ? "border-primary/40 bg-primary/5" : "border-border")}>
+          <Box state={admin ? "all" : "none"} />
+          <span className="text-sm">
+            <span className="font-medium">Administrador</span>
+            <span className="block text-muted-foreground">
+              Vê todas as secções (menos Aprovações) e pode criar utilizadores e dar-lhes acesso a qualquer secção. Não vê que conta o criou.
+            </span>
+          </span>
+        </button>
+      )}
+
+      <div className={cn("space-y-3", admin && "pointer-events-none opacity-40")}>
         <div className="flex items-center justify-between">
-          <p className="text-sm font-medium">Acesso</p>
+          <p className="text-sm font-medium">Acesso{admin && " (o administrador tem acesso a tudo)"}</p>
           <button type="button" onClick={() => toggle(ALL, !allOn)} className="text-sm text-primary hover:underline">
             {allOn ? "Tirar tudo" : "Dar acesso a tudo"}
           </button>
@@ -234,7 +258,7 @@ function MemberForm({ initial, onCancel, onSaved }: { initial: Member | null; on
             );
           })}
         </div>
-        <p className="text-xs text-muted-foreground">A secção Utilizadores é só tua. Os utilizadores veem os dados de todas as tuas lojas nas secções a que têm acesso.</p>
+        <p className="text-xs text-muted-foreground">Utilizadores e Aprovações não se dão por secção. Os utilizadores veem os dados de todas as lojas nas secções a que têm acesso.</p>
       </div>
 
       {error && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}

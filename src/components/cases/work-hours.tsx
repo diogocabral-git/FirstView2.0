@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMounted, useStore } from "@/lib/store";
 import { addDays, todayInLisbon, weekdayShort } from "@/lib/dates";
-import { useUsername } from "@/lib/supabase/use-username";
+import { useAuthorName } from "@/lib/supabase/use-username";
 import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import { parseNumber } from "@/components/profit-sheet/format";
 
@@ -41,7 +41,7 @@ export function WorkHours() {
 function Inner() {
   const [today] = useState(todayInLisbon);
   const [log, setLog] = useStore<WorkLog>(WORK_HOURS_KEY, emptyLog);
-  const username = useUsername();
+  const username = useAuthorName();
   const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
   const span = periodDates(period.range, today, period.custom);
   const dates: string[] = [];

@@ -1,7 +1,8 @@
 "use client";
 
 // Que secções a pessoa com sessão pode ver.
-// Dono (ou modo demo): tudo. Utilizador da equipa: só as secções que o dono escolheu.
+// Dono (ou modo demo): tudo. Administrador: tudo menos Aprovações, e gere os utilizadores.
+// Utilizador da equipa: só as secções que lhe deram.
 
 import { useSyncExternalStore } from "react";
 import { allNavItems } from "./nav";
@@ -15,7 +16,7 @@ export const OWNER_ONLY = [USERS_HREF, APPROVALS_HREF];
 export type Access =
   | { role: "loading" }
   | { role: "owner" | "demo" }
-  | { role: "member"; allowed: string[] }
+  | { role: "member"; allowed: string[]; admin?: boolean }
   | { role: "revoked" };
 
 let current: Access = isSupabaseConfigured ? { role: "loading" } : { role: "demo" };
@@ -45,9 +46,13 @@ export function sectionOf(pathname: string) {
 
 export function canSee(access: Access, href: string) {
   if (access.role === "owner" || access.role === "demo") return true;
+  if (access.role === "member" && access.admin) return href !== APPROVALS_HREF;
   if (access.role === "member") return !OWNER_ONLY.includes(href) && access.allowed.includes(href);
   return false;
 }
+
+/** Pode gerir os utilizadores (dono, modo demo ou administrador). */
+export const canManageUsers = (access: Access) => access.role === "owner" || access.role === "demo" || (access.role === "member" && !!access.admin);
 
 /** Primeira secção a que o utilizador tem acesso (para onde ir depois do login). */
 export function firstAllowed(access: Access) {

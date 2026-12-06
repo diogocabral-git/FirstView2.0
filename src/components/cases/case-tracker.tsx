@@ -11,7 +11,7 @@ import { addDays, dayShort, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { sumDays } from "@/lib/profit-sheet";
 import { APPROVAL_STATES, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
-import { useUsername } from "@/lib/supabase/use-username";
+import { useAuthorName } from "@/lib/supabase/use-username";
 import { askConfirm, askText, showNotice } from "@/components/ui/dialog";
 import { PeriodSelect, customLabel, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import { fmtMoney, fmtPct, parseNumber } from "@/components/profit-sheet/format";
@@ -143,7 +143,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const router = useRouter();
   const openCase = (id: string) => router.push(`${caseHref(config)}#${encodeURIComponent(id)}`);
   const [log, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
-  const username = useUsername();
+  const username = useAuthorName();
   const amountLabel = config.amountLabel ?? "Valor";
   const storeName = useActiveStoreName();
 
@@ -797,7 +797,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
   useMigrate(config, records);
   const [log, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
   const [editing, setEditing] = useState(false);
-  const username = useUsername();
+  const username = useAuthorName();
   const record = records.find((r) => r.id === id);
   const statusOf = (key: string) => config.statuses.find((s) => s.key === key) ?? config.statuses[0];
   const addLog = (kind: CaseLogEntry["kind"], text: string) =>

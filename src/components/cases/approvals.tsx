@@ -6,7 +6,7 @@ import { Check, ClipboardCheck, ExternalLink, X } from "lucide-react";
 import { readStoreFor, setActiveStore, STORES_KEY, useMounted, useStore, useStoreTick, writeStoreFor, type Store } from "@/lib/store";
 import { approvalOf, caseConfigs, refundPctOf, reopenPending, logKey, type CaseConfig, type CaseLog, type CaseRecord } from "@/lib/cases";
 import { dayShort } from "@/lib/dates";
-import { useUsername } from "@/lib/supabase/use-username";
+import { useAuthorName } from "@/lib/supabase/use-username";
 import { CaseFields, caseHref, curOf, fmtCur, fmtPercent } from "./case-tracker";
 
 // Caixa de entrada do dono: casos de todas as lojas que estão à espera de aprovação.
@@ -79,7 +79,7 @@ function Inner() {
 function PendingCard({ item, showStore }: { item: Pending; showStore: boolean }) {
   const { store, config, record, type } = item;
   const router = useRouter();
-  const username = useUsername();
+  const username = useAuthorName();
   const [note, setNote] = useState("");
   const cur = curOf(config, record);
   const field = config.approval?.field ?? "approvalStatus";

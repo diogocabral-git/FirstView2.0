@@ -9,7 +9,7 @@ import { isSupabaseConfigured, supabaseAnonKey, supabaseUrl } from "./supabase/e
 import { isValidUsername, normalizeUsername, usernameToEmail } from "./supabase/username";
 import { readStore, writeStore } from "./store";
 
-export type Member = { id: string; username: string; allowed: string[] };
+export type Member = { id: string; username: string; allowed: string[]; admin?: boolean };
 
 const DEMO_KEY = "fv.v2.team";
 const demoList = () => readStore<Member[]>(DEMO_KEY, () => []);
@@ -19,21 +19,21 @@ export async function listMembers(): Promise<Member[]> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from("team_members")
-    .select("member_id, username, allowed")
+    .select("member_id, username, allowed, admin")
     .eq("active", true)
     .order("created_at");
   if (error) throw new Error(error.message);
-  return (data ?? []).map((r) => ({ id: r.member_id as string, username: r.username as string, allowed: (r.allowed as string[]) ?? [] }));
+  return (data ?? []).map((r) => ({ id: r.member_id as string, username: r.username as string, allowed: (r.allowed as string[]) ?? [], admin: !!r.admin }));
 }
 
-export async function createMember(rawUsername: string, password: string, allowed: string[]): Promise<string | null> {
+export async function createMember(rawUsername: string, password: string, allowed: string[], admin = false): Promise<string | null> {
   const username = normalizeUsername(rawUsername);
   if (!isValidUsername(username)) return "O nome de utilizador deve ter 3 a 30 caracteres: letras minúsculas, números, ponto, hífen ou _.";
   if (password.length < 8) return "A password tem de ter pelo menos 8 caracteres.";
 
   if (!isSupabaseConfigured) {
     if (demoList().some((m) => m.username === username)) return "Já existe um utilizador com esse nome.";
-    writeStore(DEMO_KEY, [...demoList(), { id: `demo-${Date.now().toString(36)}`, username, allowed }]);
+    writeStore(DEMO_KEY, [...demoList(), { id: `demo-${Date.now().toString(36)}`, username, allowed, admin }]);
     return null;
   }
 
@@ -53,17 +53,19 @@ export async function createMember(rawUsername: string, password: string, allowe
 
   const { error: teamError } = await supabase
     .from("team_members")
-    .insert({ member_id: data.user.id, owner_id: me.user.id, username, allowed });
+    // O dono não é enviado: a base de dados usa a conta de quem está a criar (dono ou administrador).
+    .insert({ member_id: data.user.id, username, allowed, admin });
   if (teamError) return `A conta foi criada mas não foi possível dar-lhe acesso: ${teamError.message}`;
   return null;
 }
 
-export async function updateMember(id: string, allowed: string[]): Promise<string | null> {
+export async function updateMember(id: string, allowed: string[], admin?: boolean): Promise<string | null> {
+  const change = admin === undefined ? { allowed } : { allowed, admin };
   if (!isSupabaseConfigured) {
-    writeStore(DEMO_KEY, demoList().map((m) => (m.id === id ? { ...m, allowed } : m)));
+    writeStore(DEMO_KEY, demoList().map((m) => (m.id === id ? { ...m, ...change } : m)));
     return null;
   }
-  const { error } = await createClient().from("team_members").update({ allowed }).eq("member_id", id);
+  const { error } = await createClient().from("team_members").update(change).eq("member_id", id);
   return error ? error.message : null;
 }
 
