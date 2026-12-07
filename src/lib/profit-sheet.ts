@@ -39,7 +39,7 @@ export type FeeSettings = {
 };
 
 export const defaultFeeSettings: FeeSettings = {
-  periods: [{ from: null, metaAgencyPct: 0, googleAgencyPct: 0, txPct: 0, cashbackPct: 0, cashbackOn: "both" }],
+  periods: [{ from: null, metaAgencyPct: 0, googleAgencyPct: 10, txPct: 0, cashbackPct: 0, cashbackOn: "both" }],
   metaEnabled: true,
   googleEnabled: true,
 };
