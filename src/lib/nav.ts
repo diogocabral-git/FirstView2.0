@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileSpreadsheet, Wallet, Rss,
-  Eye, Tag, Gauge, Undo2, ClipboardCheck, CreditCard, ShieldAlert, ListTodo, Users, CalendarDays, CalendarRange, CalendarClock,
+  Eye, Tag, Gauge, FlaskConical, Trophy, Undo2, ClipboardCheck, CreditCard, ShieldAlert, ListTodo, Users, CalendarDays, CalendarRange, CalendarClock,
   type LucideIcon,
 } from "lucide-react";
 
@@ -23,6 +23,13 @@ export const navigation: NavGroup[] = [
       { label: "Alertas BER", href: "/ber-alerts", icon: Gauge, description: "Produtos com Breakeven ROAS fora do ideal (1,6 a 1,7), por loja e coleção." },
       { label: "Competitors", href: "/competitors", icon: Eye, description: "Acompanhamento de lojas e anúncios concorrentes." },
       { label: "Brands", href: "/brands", icon: Tag, description: "Marcas que acompanhas, com as lojas e os anúncios de cada uma." },
+    ],
+  },
+  {
+    label: "Research",
+    items: [
+      { label: "Research", href: "/research", icon: FlaskConical, description: "Produtos a pesquisar e testar, com custos, margem e Breakeven ROAS." },
+      { label: "Resultados de Research", href: "/research-results", icon: Trophy, description: "O que deu cada produto testado: gasto, vendas, ROAS e decisão." },
     ],
   },
   {
