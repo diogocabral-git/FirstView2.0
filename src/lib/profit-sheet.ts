@@ -14,6 +14,7 @@ export type DayInput = {
   adsMeta: number | null; // gasto Meta Ads
   adsGoogle: number | null; // gasto Google Ads
   txFee: number | null; // taxas de pagamento (Shopify Payments, PayPal…)
+  sessions?: number | null; // sessões na loja
   atc: number | null; // add-to-cart rate (%)
   checkout: number | null; // checkout rate (%)
   cvr: number | null; // conversion rate (%)
@@ -123,12 +124,13 @@ export type Totals = DayResult & {
   reversals: number;
   orders: number;
   cogs: number;
+  sessions: number;
   days: number;
 };
 
 export function sumDays(days: DayInput[], fees: FeeSettings): Totals {
   const t = {
-    gross: 0, discounts: 0, reversals: 0, orders: 0, cogs: 0, txFee: 0, days: 0,
+    gross: 0, discounts: 0, reversals: 0, orders: 0, cogs: 0, sessions: 0, txFee: 0, days: 0,
     netRev: 0, adsMeta: 0, adsGoogle: 0, adSpend: 0, cashback: 0, metaAgency: 0, googleAgency: 0, totalCost: 0, profit: 0,
   };
   const aovs: number[] = [];
@@ -142,6 +144,7 @@ export function sumDays(days: DayInput[], fees: FeeSettings): Totals {
     t.reversals += n(d.reversals);
     t.orders += n(d.orders);
     t.cogs += n(d.cogs);
+    t.sessions += n(d.sessions);
     t.txFee += r.txFee;
     t.netRev += r.netRev;
     t.adsMeta += r.adsMeta;
@@ -190,7 +193,7 @@ export function weekday(date: string) {
 export function emptyDay(date: string): DayInput {
   return {
     date, gross: null, discounts: null, reversals: null, orders: null, aov: null, cogs: null,
-    adsMeta: null, adsGoogle: null, txFee: null, atc: null, checkout: null, cvr: null, note: "",
+    adsMeta: null, adsGoogle: null, txFee: null, sessions: null, atc: null, checkout: null, cvr: null, note: "",
   };
 }
 
@@ -249,6 +252,7 @@ registerMerger("fv.v2.ps.", (key, perStore) => {
       adsMeta: sum((x) => x.r.adsMeta),
       adsGoogle: sum((x) => x.r.adsGoogle),
       txFee: sum((x) => x.r.txFee),
+      sessions: sum((x) => x.d.sessions ?? 0),
       atc: mean((x) => x.d.atc),
       checkout: mean((x) => x.d.checkout),
       cvr: mean((x) => x.d.cvr),

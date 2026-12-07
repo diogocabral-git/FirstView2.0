@@ -11,7 +11,7 @@ import { parseNumber } from "@/components/profit-sheet/format";
 
 export const PROFIT_LINK_KEY = "fv.v2.profit.link";
 
-export type PField = "date" | "gross" | "discounts" | "reversals" | "orders" | "aov" | "cogs" | "adsMeta" | "adsGoogle" | "txFee" | "atc" | "checkout" | "cvr" | "note";
+export type PField = "date" | "gross" | "discounts" | "reversals" | "orders" | "aov" | "cogs" | "adsMeta" | "adsGoogle" | "txFee" | "sessions" | "atc" | "cvr" | "note";
 export type PMapping = Record<PField, number | null>;
 export type SavedLink = { url: string; mapping: PMapping; header: string[]; readAt: string; days: number };
 
@@ -30,8 +30,8 @@ export const PFIELDS: { key: PField; label: string; tests: RegExp[]; percent?: b
   { key: "adsMeta", label: "Ads Meta", tests: [/(ads|ad spend|adspend|gasto|spend|custo).*(meta|facebook|fb)|(meta|facebook|fb).*(ads|gasto|spend)/, /^(meta|facebook|fb)$/] },
   { key: "adsGoogle", label: "Ads Google", tests: [/(ads|gasto|spend|custo).*google|google.*(ads|gasto|spend)/, /^google$/] },
   { key: "txFee", label: "Taxas transação", tests: [/taxa.*(transac|pagament)|transaction fee|payment fee|shopify payments/, /^(taxas?|fees?)$/] },
+  { key: "sessions", label: "Sessões", tests: [/^(sessoes|sessions|sessao|session|visitas|visits)$/, /sess(oe|io)ns?|visitas|visits/], integer: true },
   { key: "atc", label: "ATC %", tests: [/^atc|add to cart|carrinho/], percent: true },
-  { key: "checkout", label: "Checkout %", tests: [/checkout|^ic\b|initiate/], percent: true },
   { key: "cvr", label: "CVR %", tests: [/^cvr|conversion rate|conversao|^cr$/], percent: true },
   { key: "note", label: "Nota", tests: [/^(nota|notas|note|notes|obs|observac|comentario)/] },
 ];

@@ -24,7 +24,7 @@ import { fmtInt, fmtMoney, fmtPct } from "./format";
 // ---------- colunas ----------
 
 type GroupKey = "revenue" | "costs" | "ads" | "fees" | "result" | "metrics";
-type InputKey = "gross" | "discounts" | "reversals" | "orders" | "aov" | "atc" | "checkout" | "cvr" | "cogs" | "adsMeta" | "adsGoogle" | "txFee";
+type InputKey = "gross" | "discounts" | "reversals" | "orders" | "aov" | "sessions" | "atc" | "checkout" | "cvr" | "cogs" | "adsMeta" | "adsGoogle" | "txFee";
 type Tone = "pos" | "mid" | "neg" | null;
 
 type Column = {
@@ -75,8 +75,8 @@ const columns: Column[] = [
   { key: "profit", group: "result", label: "Lucro", cell: (_, r) => fmtMoney(r.profit), total: (t) => fmtMoney(t.profit), tone: profitTone },
   { key: "margin", group: "result", label: "Margem", cell: (_, r) => fmtPct(r.margin), total: (t) => fmtPct(t.margin), tone: marginTone },
 
+  { key: "sessions", group: "metrics", label: "Sessões", input: { field: "sessions", source: "manual", integer: true }, total: (t) => fmtInt(t.sessions) },
   { key: "atc", group: "metrics", label: "ATC", hint: "Add to cart rate", input: { field: "atc", source: "manual", unit: "%" }, avg: (a) => fmtPct(a.atc) },
-  { key: "checkout", group: "metrics", label: "Checkout", hint: "Checkout rate", input: { field: "checkout", source: "manual", unit: "%" }, avg: (a) => fmtPct(a.checkout) },
   { key: "cvr", group: "metrics", label: "CVR", hint: "Taxa de conversão", input: { field: "cvr", source: "manual", unit: "%" }, avg: (a) => fmtPct(a.cvr) },
 ];
 
@@ -471,7 +471,7 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
                                   label={`${c.label} ${d.date}`}
                                   value={d[c.input.field] ?? null}
                                   fallback={c.input.field === "txFee" && tracked ? r.txFee : undefined}
-                                  flagMissing={tracked && c.input.field !== "gross" && c.input.field !== "orders" && c.input.field !== "aov" && c.input.unit !== "%"}
+                                  flagMissing={tracked && c.input.field !== "gross" && c.input.field !== "orders" && c.input.field !== "aov" && c.input.field !== "sessions" && c.input.unit !== "%"}
                                   integer={c.input.integer}
                                   unit={c.input.unit}
                                   source={c.input.source}
