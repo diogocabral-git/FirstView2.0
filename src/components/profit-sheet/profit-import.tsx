@@ -7,7 +7,7 @@ import { useStore } from "@/lib/store";
 import { parseCsv } from "@/lib/product-feed";
 import { fetchSheetTabs, readXlsxTabs, type Tab } from "@/lib/cost-sheets";
 import {
-  PFIELDS, PROFIT_LINK_KEY, applyDays, collectRows, countExisting, guessProfitMapping, parseDays,
+  PFIELDS, PROFIT_LINK_KEY, applyDays, collectRows, countExisting, guessDateColumn, guessProfitMapping, parseDays,
   type ImportRow, type ParsedDay, type PMapping, type SavedLink,
 } from "@/lib/profit-import";
 import { fmtInt, fmtMoney, fmtPct } from "./format";
@@ -33,7 +33,9 @@ export function ProfitImport({ onClose, onImported }: { onClose: () => void; onI
   function start(name: string, tabs: Tab[], url?: string) {
     const { header, rows, used } = collectRows(tabs);
     if (!header.length) throw new Error("A sheet está vazia.");
-    setDraft({ name, url, header, rows, tabs: used, mapping: guessProfitMapping(header) });
+    const mapping = guessProfitMapping(header);
+    if (mapping.date === null || !parseDays(rows, mapping, thisYear()).days.length) mapping.date = guessDateColumn(header, rows);
+    setDraft({ name, url, header, rows, tabs: used, mapping });
     setDone(null);
   }
 

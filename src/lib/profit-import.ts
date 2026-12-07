@@ -84,21 +84,51 @@ export function parseDay(raw: string, tabName: string, fallbackYear: number): st
 
 export type ImportRow = { tab: string; cells: string[] };
 
-/** Junta as abas que têm as mesmas colunas da primeira (ex.: uma aba por mês). */
-export function collectRows(tabs: Tab[]) {
-  let header: string[] = [];
+const isNum = (c: string) => c.trim() !== "" && parseNumber(c.replace(/[%£$]/g, "")) !== null;
+
+/**
+ * Encontra a tabela de dias de uma aba: a primeira linha com uma data e números,
+ * e o cabeçalho é a linha de texto mais próxima acima dela. Abas sem datas (instruções, SOP…) ficam de fora.
+ */
+function findTable(tab: Tab, year: number) {
+  const data = tab.data.map((r) => r.map((c) => String(c ?? "").trim()));
+  const first = data.findIndex((r) => r.some((c) => !isNum(c) && parseDay(c, tab.name, year)) && r.filter(isNum).length >= 2);
+  const firstIso = first < 0 ? data.findIndex((r) => r.some((c) => /^\d{4}-\d{2}-\d{2}/.test(c)) && r.filter(isNum).length >= 2) : first;
+  if (firstIso < 0) return null;
+  let h = firstIso - 1;
+  while (h >= 0 && data[h].filter((c) => c && !isNum(c)).length < 2) h--;
+  if (h < 0) return null;
+  const header = data[h];
+  const rows = data.slice(h + 1).filter((r) => r.some((c) => c));
+  const dated = rows.filter((r) => r.some((c) => parseDay(c, tab.name, year))).length;
+  return { header, rows, dated };
+}
+
+/**
+ * Junta as abas com dias. Quando há abas com colunas diferentes, usa as colunas do grupo com mais dias
+ * e junta as outras abas que tenham quase as mesmas colunas (ex.: uma aba por mês).
+ */
+export function collectRows(tabs: Tab[], year = new Date().getFullYear()) {
+  const tables = tabs.map((t) => ({ tab: t, table: findTable(t, year) })).filter((x) => x.table && x.table.dated > 0);
+  if (!tables.length) {
+    // Sem datas reconhecidas: mostra a primeira aba para se escolher a coluna à mão.
+    const part = splitHeader(tabs[0]?.data ?? []);
+    return { header: part.header, rows: part.rows.map((cells) => ({ tab: tabs[0]?.name ?? "", cells })), used: part.header.length ? 1 : 0 };
+  }
+  const sig = (h: string[]) => h.map(lower).filter(Boolean).join("|");
+  const groups = new Map<string, number>();
+  for (const x of tables) groups.set(sig(x.table!.header), (groups.get(sig(x.table!.header)) ?? 0) + x.table!.dated);
+  const best = [...groups].sort((a, b) => b[1] - a[1])[0][0];
+  const header = tables.find((x) => sig(x.table!.header) === best)!.table!.header;
+  const names = header.map(lower);
   const rows: ImportRow[] = [];
   let used = 0;
-  for (const t of tabs) {
-    const part = splitHeader(t.data);
-    if (!part.header.length) continue;
-    if (!header.length) header = part.header;
-    const names = header.map(lower);
-    const at = new Map(part.header.map((h, i) => [lower(h), i] as const));
+  for (const { tab, table } of tables) {
+    const at = new Map(table!.header.map((h, i) => [lower(h), i] as const));
     const found = names.filter((n) => n && at.has(n)).length;
     if (found < Math.max(2, Math.ceil(names.filter(Boolean).length * 0.6))) continue;
     used++;
-    for (const r of part.rows) rows.push({ tab: t.name, cells: names.map((n) => (at.has(n) ? r[at.get(n)!] ?? "" : "")) });
+    for (const r of table!.rows) rows.push({ tab: tab.name, cells: names.map((n) => (at.has(n) ? r[at.get(n)!] ?? "" : "")) });
   }
   return { header, rows, used };
 }
@@ -181,4 +211,18 @@ export function applyDays(days: ParsedDay[]) {
     writeStore(key, readStore<DayInput[]>(key, () => blankMonth(y, m)).map((d) => (patch.has(d.date) ? { ...d, ...patch.get(d.date) } : d)));
   }
   return byMonth.size;
+}
+
+/** Coluna com mais datas (para quando o nome da coluna não diz que é a data). */
+export function guessDateColumn(header: string[], rows: ImportRow[], year = new Date().getFullYear()) {
+  let best: number | null = null;
+  let bestCount = 0;
+  header.forEach((_, i) => {
+    const n = rows.filter((r) => !isNum(r.cells[i] ?? "") && parseDay(r.cells[i] ?? "", r.tab, year)).length;
+    if (n > bestCount) {
+      best = i;
+      bestCount = n;
+    }
+  });
+  return best;
 }
