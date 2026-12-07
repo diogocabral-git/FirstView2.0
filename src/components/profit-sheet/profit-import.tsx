@@ -147,26 +147,10 @@ export function ProfitImport({ onClose, onImported }: { onClose: () => void; onI
             {draft.tabs > 1 && <span className="font-normal text-muted-foreground"> · {draft.tabs} abas</span>}
           </p>
 
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {PFIELDS.map((f) => (
-              <label key={f.key} className="text-sm">
-                <span className={cn("font-medium", f.key === "date" && "text-primary")}>{f.label}{f.key === "date" && " *"}</span>
-                <select
-                  value={draft.mapping[f.key] ?? ""}
-                  onChange={(e) => setDraft({ ...draft, mapping: { ...draft.mapping, [f.key]: e.target.value === "" ? null : Number(e.target.value) } })}
-                  className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm"
-                >
-                  <option value="">—</option>
-                  {draft.header.map((h, i) => <option key={i} value={i}>{h || `Coluna ${i + 1}`}</option>)}
-                </select>
-              </label>
-            ))}
-          </div>
-
           {draft.mapping.date === null ? (
-            <p className="text-sm text-amber-400">Escolhe a coluna da data.</p>
+            <p className="text-sm text-amber-400">Não encontrei a coluna da data nesta sheet.</p>
           ) : preview.days.length === 0 ? (
-            <p className="text-sm text-amber-400">Não encontrei nenhuma data nessa coluna. Escolhe outra coluna para a data.</p>
+            <p className="text-sm text-amber-400">Não encontrei dias preenchidos nesta sheet.</p>
           ) : (
             <>
               <p className="text-sm">
