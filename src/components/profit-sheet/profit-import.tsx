@@ -171,7 +171,7 @@ export function ProfitImport({ onClose, onImported }: { onClose: () => void; onI
             <>
               <p className="text-sm">
                 <b>{preview.days.length} dias</b> de {fmtDay(preview.days[0].date)} a {fmtDay(preview.days[preview.days.length - 1].date)}
-                {preview.skipped > 0 && <span className="text-muted-foreground"> · {preview.skipped} linhas sem data ignoradas (totais, semanas…)</span>}
+                {preview.skipped > 0 && <span className="text-muted-foreground"> · {preview.skipped} linhas ignoradas (sem data, totais ou dias ainda vazios)</span>}
                 {existing > 0 && <span className="text-amber-400"> · {existing} dias já têm valores: os da sheet substituem-nos</span>}
               </p>
               <div className="max-h-72 overflow-auto rounded-lg border border-border">

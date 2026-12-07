@@ -15,7 +15,8 @@ export type PField = "date" | "gross" | "discounts" | "reversals" | "orders" | "
 export type PMapping = Record<PField, number | null>;
 export type SavedLink = { url: string; mapping: PMapping; header: string[]; readAt: string; days: number };
 
-const lower = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+/** Nome de coluna para comparar: sem acentos, minúsculas e quebras de linha como espaço. */
+const lower = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 /** Campos da Profit Sheet, com os nomes de coluna mais comuns (por ordem de preferência). */
 export const PFIELDS: { key: PField; label: string; tests: RegExp[]; percent?: boolean; integer?: boolean }[] = [
@@ -25,8 +26,8 @@ export const PFIELDS: { key: PField; label: string; tests: RegExp[]; percent?: b
   { key: "reversals", label: "Reembolsos", tests: [/reembols|refund|estorno|devoluc|reversal|return/] },
   { key: "orders", label: "Encomendas", tests: [/^(encomendas|orders|pedidos|n.? encomendas|vendas \(n|#)/, /encomenda|order|pedido/], integer: true },
   { key: "aov", label: "AOV", tests: [/^aov$|ticket medio|valor medio|average order/] },
-  { key: "cogs", label: "COGS", tests: [/^cogs?$/, /cogs?\b(?! ?%)|custo d[oe]s? produto|custo mercadoria|product cost/] },
-  { key: "adsMeta", label: "Ads Meta", tests: [/(ads|gasto|spend|custo).*(meta|facebook|fb)|(meta|facebook|fb).*(ads|gasto|spend)/, /^(meta|facebook|fb)$/] },
+  { key: "cogs", label: "COGS", tests: [/^cogs?$|cost of goods|custo d[oe]s? produto|custo d[ao]s? mercadoria|product cost/, /\bcogs?\b/] },
+  { key: "adsMeta", label: "Ads Meta", tests: [/(ads|ad spend|adspend|gasto|spend|custo).*(meta|facebook|fb)|(meta|facebook|fb).*(ads|gasto|spend)/, /^(meta|facebook|fb)$/] },
   { key: "adsGoogle", label: "Ads Google", tests: [/(ads|gasto|spend|custo).*google|google.*(ads|gasto|spend)/, /^google$/] },
   { key: "txFee", label: "Taxas transação", tests: [/taxa.*(transac|pagament)|transaction fee|payment fee|shopify payments/, /^(taxas?|fees?)$/] },
   { key: "atc", label: "ATC %", tests: [/^atc|add to cart|carrinho/], percent: true },
@@ -39,9 +40,13 @@ export function guessProfitMapping(header: string[]): PMapping {
   const used = new Set<number>();
   const names = header.map(lower);
   const m = Object.fromEntries(PFIELDS.map((f) => [f.key, null])) as PMapping;
+  // Colunas que a plataforma calcula sozinha (agências, totais, lucro, ROAS…) nunca são importadas.
+  const computed = /agenc|total|profit|lucro|margin|margem|roas|cumulative|acumulad|net revenue|receita liq|impact/;
   for (const f of PFIELDS) {
     for (const t of f.tests) {
-      const i = names.findIndex((n, j) => n && !used.has(j) && t.test(n));
+      const i = names.findIndex(
+        (n, j) => n && !used.has(j) && t.test(n) && (f.key === "date" || f.key === "note" || !computed.test(n)) && (!!f.percent || !n.includes("%")),
+      );
       if (i >= 0) {
         m[f.key] = i;
         used.add(i);
@@ -175,6 +180,9 @@ export function parseDays(rows: ImportRow[], mapping: PMapping, fallbackYear: nu
       (day as Record<string, unknown>)[f.key] = v;
       any = true;
     }
+    // Dias ainda por preencher (só zeros, ex.: fórmulas nos dias futuros) não contam.
+    const values = Object.entries(day).filter(([k]) => k !== "date" && k !== "note").map(([, v]) => v as number);
+    if (any && !day.note && values.every((v) => v === 0)) any = false;
     if (any) days.set(date, { ...(days.get(date) ?? {}), ...day });
     else skipped++;
   }
