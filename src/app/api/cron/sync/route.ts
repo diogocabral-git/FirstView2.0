@@ -1,16 +1,12 @@
 import { NextResponse } from "next/server";
 import { integrations, type IntegrationConnection } from "@/lib/integrations";
 import { createServiceClient } from "@/lib/supabase/server";
-import { syncLink, todayIn, type ShopifyLinkRow } from "@/lib/shopify-sync";
-
-export const maxDuration = 300;
 
 // Chamado pelo Vercel Cron (ver vercel.json). No plano Hobby só pode correr 1x por dia;
 // no plano Pro pode passar a "0 * * * *" (de hora a hora).
 // Para cada ligação ativa, sincroniza os últimos 3 dias (para apanhar correções e reembolsos).
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+  if (request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   }
 
@@ -19,7 +15,7 @@ export async function GET(request: Request) {
     .from("integrations")
     .select("id, store_id, provider, external_account_id, access_token, refresh_token, expires_at")
     .eq("status", "connected");
-  if (error) console.error("cron: integrations", error.message);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const to = new Date();
   const from = new Date(to.getTime() - 3 * 24 * 60 * 60 * 1000);
@@ -42,20 +38,8 @@ export async function GET(request: Request) {
     }),
   );
 
-  // Profit Sheet ← Shopify (só leitura): últimos 3 dias de cada loja ligada, no fuso da loja.
-  const { data: links } = await supabase.from("shopify_links").select("*");
-  const shopify = await Promise.allSettled(
-    ((links ?? []) as ShopifyLinkRow[]).map(async (link) => {
-      const to = todayIn(link.timezone);
-      const from = new Date(Date.parse(`${to}T12:00:00Z`) - 3 * 86_400_000).toISOString().slice(0, 10);
-      await syncLink(supabase, link, from, to);
-      return { store: link.store_id, from, to };
-    }),
-  );
-
   return NextResponse.json({
     range,
     results: results.map((r) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) })),
-    shopify: shopify.map((r) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) })),
   });
 }
