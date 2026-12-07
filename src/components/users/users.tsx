@@ -299,7 +299,7 @@ function MemberForm({ initial, canSetAdmin, firstMember, onCancel, onSaved }: { 
             );
           })}
         </div>
-        <p className="text-xs text-muted-foreground">Utilizadores e Aprovações não se dão por secção. Os utilizadores veem os dados de todas as lojas nas secções a que têm acesso.</p>
+        <p className="text-xs text-muted-foreground">Utilizadores e Aprovações não se dão por secção. Research, Tarefas, Competitors e Brands são partilhados por todas as lojas.</p>
       </div>
 
       {error && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">{error}</p>}
