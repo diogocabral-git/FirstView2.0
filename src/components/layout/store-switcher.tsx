@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { AlertTriangle, Check, ChevronDown, Layers, Pencil, Plus, Store as StoreIcon, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ACTIVE_STORE_KEY, ALL_STORES, deleteStore, setActiveStore, STORES_KEY, useMounted, useStore, type Store } from "@/lib/store";
+import { ACTIVE_STORE_KEY, ALL_STORES, deleteStore, setActiveStore, storesLocked, STORES_KEY, useMounted, useStore, type Store } from "@/lib/store";
 
 const storesFallback = (): Store[] => [{ id: "main", name: "A minha loja" }];
 const activeFallback = () => "main";
@@ -44,6 +44,8 @@ function Switcher({ allowAll }: { allowAll: boolean }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<{ id: string; step: 1 | 2 } | null>(null);
+  // Utilizador com acesso só a algumas lojas: escolhe entre elas, mas não cria, muda o nome nem apaga.
+  const locked = storesLocked();
   const [name, setName] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const all = active === ALL_STORES;
@@ -147,14 +149,14 @@ function Switcher({ allowAll }: { allowAll: boolean }) {
                   <Check className={cn("size-4 text-primary", s.id !== current.id && "invisible")} />
                   {s.name}
                 </button>
-                <button
+                {!locked && <button
                   aria-label={`Mudar o nome de ${s.name}`}
                   onClick={() => { setEditing(s.id); setName(s.name); setAdding(false); setRemoving(null); }}
                   className="rounded p-1.5 text-muted-foreground hover:text-foreground md:opacity-0 md:group-hover:opacity-100"
                 >
                   <Pencil className="size-3.5" />
-                </button>
-                {stores.length > 1 && (
+                </button>}
+                {!locked && stores.length > 1 && (
                   <button
                     aria-label={`Apagar ${s.name}`}
                     onClick={() => { setRemoving({ id: s.id, step: 1 }); setEditing(null); setAdding(false); }}
@@ -166,7 +168,7 @@ function Switcher({ allowAll }: { allowAll: boolean }) {
               </div>
             ),
           )}
-          <div className="mt-1 border-t border-border pt-1">
+          {!locked && <div className="mt-1 border-t border-border pt-1">
             {adding ? (
               <form onSubmit={(e) => { e.preventDefault(); add(); }} className="flex gap-1.5 p-1">
                 <input autoFocus placeholder="Nome da loja" value={name} onChange={(e) => setName(e.target.value)} className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus:border-primary" />
@@ -177,7 +179,7 @@ function Switcher({ allowAll }: { allowAll: boolean }) {
                 <Plus className="size-4" /> Adicionar loja
               </button>
             )}
-          </div>
+          </div>}
         </div>
       )}
     </div>

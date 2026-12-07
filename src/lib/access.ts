@@ -16,7 +16,7 @@ export const OWNER_ONLY = [USERS_HREF, APPROVALS_HREF];
 export type Access =
   | { role: "loading" }
   | { role: "owner" | "demo" }
-  | { role: "member"; allowed: string[]; admin?: boolean }
+  | { role: "member"; allowed: string[]; admin?: boolean; stores?: string[] | null }
   | { role: "revoked" };
 
 let current: Access = isSupabaseConfigured ? { role: "loading" } : { role: "demo" };

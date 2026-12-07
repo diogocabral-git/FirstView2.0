@@ -7,7 +7,7 @@ import { Lock } from "lucide-react";
 import { canSee, firstAllowed, sectionOf, setAccess, useAccess } from "@/lib/access";
 import { createClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { hydrateStore, localEntries, setDeleteHook, setWriteHook } from "@/lib/store";
+import { hydrateStore, localEntries, setAllowedStores, setDeleteHook, setWriteHook } from "@/lib/store";
 
 // Com contas ligadas: carrega os dados do utilizador da base de dados para o browser
 // e envia para lá cada alteração. Sem Supabase configurado, a app fica em modo demo (só browser).
@@ -37,14 +37,14 @@ export function UserDataSync({ children }: { children: React.ReactNode }) {
       const user = auth.user;
       if (!user) return;
       // Dono ou utilizador da equipa de outra conta?
-      const { data: membership } = await supabase.from("team_members").select("allowed, active, admin").eq("member_id", user.id).maybeSingle();
+      const { data: membership } = await supabase.from("team_members").select("allowed, active, admin, stores").eq("member_id", user.id).maybeSingle();
       if (cancelled) return;
       if (membership && !membership.active) {
         setAccess({ role: "revoked" });
         setReady(true);
         return;
       }
-      setAccess(membership ? { role: "member", allowed: (membership.allowed as string[]) ?? [], admin: !!membership.admin } : { role: "owner" });
+      setAccess(membership ? { role: "member", allowed: (membership.allowed as string[]) ?? [], admin: !!membership.admin, stores: (membership.stores as string[] | null) ?? null } : { role: "owner" });
       const { data, error } = await supabase.from("user_data").select("key, value");
       if (cancelled) return;
       if (error) {
@@ -54,13 +54,15 @@ export function UserDataSync({ children }: { children: React.ReactNode }) {
       const owner = localStorage.getItem(OWNER_KEY);
       const server = (data ?? []).map((r) => ({ key: r.key as string, raw: JSON.stringify(r.value) }));
 
-      if (!server.length && owner === null && localEntries().length) {
+      if (!membership && !server.length && owner === null && localEntries().length) {
         // Primeiro login neste browser com dados de demonstração: passam a ser deste utilizador.
         const rows = localEntries().map((e) => ({ key: e.key, value: JSON.parse(e.raw) }));
         await supabase.from("user_data").upsert(rows, { onConflict: "user_id,key" });
       } else {
         hydrateStore(server, true);
       }
+      // Só as lojas a que tem acesso (a base de dados já não envia os dados das outras).
+      setAllowedStores(membership ? ((membership.stores as string[] | null) ?? null) : null);
       localStorage.setItem(OWNER_KEY, user.id);
 
       setWriteHook((key, raw) => {

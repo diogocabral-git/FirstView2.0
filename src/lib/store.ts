@@ -95,9 +95,35 @@ function readAll<T>(logicalKey: string, fallback: () => T): T {
   return value;
 }
 
+// ---------- lojas a que o utilizador tem acesso ----------
+// null = todas. Com restrição, a lista de lojas só mostra essas e não é gravada na base de dados
+// (senão apagava as lojas que a pessoa não vê); a loja ativa também fica só neste browser.
+let allowedStores: string[] | null = null;
+export const storesLocked = () => allowedStores !== null;
+
+/** Aplica as lojas permitidas aos dados que já estão no browser. */
+export function setAllowedStores(ids: string[] | null) {
+  allowedStores = ids;
+  if (ids === null) return;
+  try {
+    const raw = localStorage.getItem(STORES_KEY);
+    const list = raw ? (JSON.parse(raw) as Store[]) : [{ id: "main", name: "A minha loja" }];
+    const mine = list.filter((s) => ids.includes(s.id));
+    localStorage.setItem(STORES_KEY, JSON.stringify(mine));
+    const active = activeStoreId();
+    if (active !== ALL_STORES && !ids.includes(active) && mine[0]) localStorage.setItem(ACTIVE_STORE_KEY, JSON.stringify(mine[0].id));
+  } catch {
+    // dados locais inválidos: fica como está
+  }
+  cache.clear();
+  listeners.forEach((l) => l());
+}
+
+const syncs = (key: string) => !(allowedStores !== null && (key === STORES_KEY || key === ACTIVE_STORE_KEY));
+
 export function setActiveStore(id: string) {
   localStorage.setItem(ACTIVE_STORE_KEY, JSON.stringify(id));
-  writeHook?.(ACTIVE_STORE_KEY, JSON.stringify(id));
+  if (syncs(ACTIVE_STORE_KEY)) writeHook?.(ACTIVE_STORE_KEY, JSON.stringify(id));
   cache.clear();
   listeners.forEach((l) => l());
 }
@@ -150,6 +176,7 @@ export function setDeleteHook(hook: DeleteHook | null) {
 
 /** Apaga uma loja e todos os dados dela. Não apaga a última loja. */
 export function deleteStore(id: string) {
+  if (storesLocked()) return;
   const raw = localStorage.getItem(STORES_KEY);
   const list = raw ? (JSON.parse(raw) as Store[]) : [{ id: "main", name: "A minha loja" }];
   const rest = list.filter((s) => s.id !== id);
@@ -188,7 +215,7 @@ export function writeStore<T>(logicalKey: string, value: T) {
   const key = scoped(logicalKey);
   const raw = JSON.stringify(value);
   localStorage.setItem(key, raw);
-  writeHook?.(key, raw);
+  if (syncs(key)) writeHook?.(key, raw);
   cache.delete(key);
   listeners.forEach((l) => l());
 }

@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Check, Minus, Pencil, Plus, Shield, Trash2, UserRound } from "lucide-react";
+import { AlertTriangle, Check, Minus, Pencil, Plus, Shield, Store as StoreIcon, Trash2, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { navigation } from "@/lib/nav";
 import { canManageUsers, grantableItems, OWNER_ONLY, useAccess } from "@/lib/access";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { useUsername } from "@/lib/supabase/use-username";
 import { createMember, listMembers, removeMember, updateMember, type Member } from "@/lib/team";
+import { useStores } from "@/components/cases/store-overview";
 
 const groups = navigation
   .map((g) => ({ label: g.label, items: g.items.filter((i) => !OWNER_ONLY.includes(i.href)) }))
@@ -30,6 +31,7 @@ export function Users() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Member | "new" | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const { stores } = useStores();
 
   const reload = useCallback(() => {
     listMembers().then(setMembers, (e: Error) => setLoadError(e.message));
@@ -41,6 +43,8 @@ export function Users() {
   }
   // O administrador gere a equipa mas não vê de que conta é nem quem o criou.
   const isAdmin = access.role === "member";
+  const storeName = (id: string) => stores.find((s) => s.id === id)?.name ?? "loja removida";
+  const storesText = (m: Member) => (m.stores == null ? "Todas as lojas" : m.stores.length ? m.stores.map(storeName).join(", ") : "Sem lojas");
   const others = members?.filter((m) => !(isAdmin && m.username === me)) ?? null;
 
   return (
@@ -118,6 +122,7 @@ export function Users() {
                   {m.admin && <span className="ml-1.5 rounded bg-primary/15 px-1.5 py-0.5 text-xs font-normal text-primary">Administrador</span>}
                 </p>
                 <p className="truncate text-sm text-muted-foreground">{m.admin ? "Todas as secções e gestão dos utilizadores" : summary(m.allowed)}</p>
+                <p className="flex items-center gap-1 truncate text-xs text-muted-foreground"><StoreIcon className="size-3" /> {storesText(m)}</p>
               </div>
               {!(isAdmin && m.admin) && <>
               <button onClick={() => setEditing(m)} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-sm hover:bg-muted">
@@ -167,6 +172,12 @@ const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2
 
 function MemberForm({ initial, canSetAdmin, firstMember, onCancel, onSaved }: { initial: Member | null; canSetAdmin: boolean; firstMember: boolean; onCancel: () => void; onSaved: () => void }) {
   const [admin, setAdmin] = useState(initial ? !!initial.admin : canSetAdmin && firstMember);
+  const access = useAccess();
+  const { stores } = useStores();
+  // Quem só vê algumas lojas só pode dar acesso a essas.
+  const limited = access.role === "member" && access.stores != null;
+  const [everyStore, setEveryStore] = useState(!limited && (initial ? initial.stores == null : true));
+  const [storeSet, setStoreSet] = useState<Set<string>>(new Set(initial?.stores ?? (limited ? stores.map((s) => s.id) : [])));
   const [username, setUsername] = useState(initial?.username ?? "");
   const [password, setPassword] = useState("");
   const [allowed, setAllowed] = useState<Set<string>>(new Set(initial?.allowed ?? []));
@@ -186,13 +197,22 @@ function MemberForm({ initial, canSetAdmin, firstMember, onCancel, onSaved }: { 
     setError(null);
     const list = ALL.filter((h) => allowed.has(h));
     const flag = canSetAdmin ? admin : undefined;
-    const err = initial ? await updateMember(initial.id, list, flag) : await createMember(username, password, list, flag ?? false);
+    const chosen = everyStore ? null : stores.map((s) => s.id).filter((id) => storeSet.has(id));
+    const payload = { allowed: list, admin: flag, stores: chosen };
+    const err = initial ? await updateMember(initial.id, payload) : await createMember(username, password, payload);
     setBusy(false);
     if (err) setError(err);
     else onSaved();
   }
 
-  const valid = initial ? true : username.trim() && password.length >= 8;
+  const valid = (initial ? true : username.trim() && password.length >= 8) && (everyStore || storeSet.size > 0);
+  const toggleStore = (id: string) =>
+    setStoreSet((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (valid) void save(); }} className="space-y-5 rounded-xl border border-border bg-card p-5">
@@ -210,6 +230,27 @@ function MemberForm({ initial, canSetAdmin, firstMember, onCancel, onSaved }: { 
           </label>
         </div>
       )}
+
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Lojas</p>
+        <div className="flex flex-wrap gap-2">
+          {!limited && (
+            <button type="button" onClick={() => setEveryStore(!everyStore)} className={cn("flex items-center gap-2 rounded-lg border px-3 py-2 text-sm", everyStore ? "border-primary/40 bg-primary/5" : "border-border")}>
+              <Box state={everyStore ? "all" : "none"} /> Todas as lojas <span className="text-xs text-muted-foreground">(incluindo as novas)</span>
+            </button>
+          )}
+          {stores.map((st) => {
+            const on = everyStore || storeSet.has(st.id);
+            return (
+              <button key={st.id} type="button" disabled={everyStore} onClick={() => toggleStore(st.id)} className={cn("flex items-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50", on ? "border-primary/40 bg-primary/5" : "border-border")}>
+                <Box state={on ? "all" : "none"} /> {st.name}
+              </button>
+            );
+          })}
+        </div>
+        {!everyStore && storeSet.size === 0 && <p className="text-xs text-amber-400">Escolhe pelo menos uma loja.</p>}
+        <p className="text-xs text-muted-foreground">O utilizador só vê os dados (e o nome) das lojas escolhidas, em todas as secções.</p>
+      </div>
 
       {canSetAdmin && (
         <button type="button" onClick={() => setAdmin(!admin)} className={cn("flex w-full items-start gap-3 rounded-lg border p-3 text-left", admin ? "border-primary/40 bg-primary/5" : "border-border")}>
