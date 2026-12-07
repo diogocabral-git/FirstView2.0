@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FileSpreadsheet, Share2, StickyNote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-  computeDay, daysInMonth, isoDate, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays, weekday,
+  computeDay, daysInMonth, isoDate, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays,
   type Averages, type DayInput, type DayResult, type FeeSettings, type Totals,
 } from "@/lib/profit-sheet";
 import { ACTIVE_STORE_KEY, ALL_STORES, readStore, useActiveStoreName, useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
@@ -213,23 +213,8 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   const visibleDays = filter === "incomplete" ? incomplete : filter === "profit" ? inProfit : filter === "loss" ? inLoss : days;
   const visibleColumns = columns.filter((c) => !collapsed.has(c.group));
 
-  // linhas: dias + linha da semana (seg–dom: somas e médias) após cada domingo e no fim do mês (só na vista "todos")
-  const rows: ({ kind: "day"; day: DayInput } | { kind: "week"; label: string; avg: Averages })[] = [];
-  let weekBucket: DayInput[] = [];
-  visibleDays.forEach((day, i) => {
-    rows.push({ kind: "day", day });
-    if (filter !== "all") return;
-    weekBucket.push(day);
-    const sunday = weekday(day.date) === 0;
-    if ((sunday || i === visibleDays.length - 1) && weekBucket[0].date <= today) {
-      const a = asDate(weekBucket[0].date);
-      const b = asDate(day.date);
-      const range =
-        weekBucket.length === 1 ? dayLabel.format(b) : a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()}–${dayLabel.format(b)}` : `${dayLabel.format(a)}–${dayLabel.format(b)}`;
-      rows.push({ kind: "week", label: `Semana ${range}`, avg: averageDays(weekBucket, fees) });
-    }
-    if (sunday) weekBucket = [];
-  });
+  // Uma linha por dia (sem resumos semanais).
+  const rows: ({ kind: "day"; day: DayInput } | { kind: "week"; label: string; avg: Averages })[] = visibleDays.map((day) => ({ kind: "day", day }));
 
   function toggleGroup(g: GroupKey) {
     setCollapsed((prev) => {
