@@ -10,9 +10,9 @@ const storesFallback = (): Store[] => [{ id: "main", name: "A minha loja" }];
 const activeFallback = () => "main";
 
 /** Páginas com dados comuns a todas as lojas: aí o seletor não aparece. */
-const SHARED_PAGES = ["/competitors", "/brands", "/tasks", "/users", "/approvals", "/disputes/horas", "/ber-alerts", "/research", "/research-results"];
+const SHARED_PAGES = ["/competitors", "/brands", "/tasks", "/users", "/approvals", "/disputes/horas", "/research", "/research-results"];
 /** Páginas onde não há vista "Todas as lojas" (os dados são sempre de uma loja). */
-const NO_COMBINED = ["/product-feed"];
+const NO_COMBINED = ["/product-feed", "/ber-alerts"];
 const subscribeHash = (cb: () => void) => {
   window.addEventListener("hashchange", cb);
   const timer = window.setInterval(cb, 300);
@@ -22,7 +22,7 @@ const subscribeHash = (cb: () => void) => {
   };
 };
 /** Páginas que abrem com os cartões das lojas (a lista da loja fica em #loja). */
-const OVERVIEW_PAGES = ["/disputes", "/refunds", "/product-feed", "/profit-sheet", "/daily-reports", "/week-reports", "/monthly-reports"];
+const OVERVIEW_PAGES = ["/disputes", "/refunds", "/product-feed", "/profit-sheet", "/daily-reports", "/week-reports", "/monthly-reports", "/ber-alerts"];
 const isSharedPage = (path: string) => SHARED_PAGES.some((p) => path === p || path.startsWith(`${p}/`));
 
 /** Seletor de loja: escolher a loja ativa, adicionar e mudar o nome. */

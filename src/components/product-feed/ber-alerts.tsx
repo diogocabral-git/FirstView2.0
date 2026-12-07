@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ChevronDown, ImageOff } from "lucide-react";
+import { ArrowLeft, ChevronDown, ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { readStoreFor, setActiveStore, useMounted, type Store } from "@/lib/store";
+import { ACTIVE_STORE_KEY, readStoreFor, setActiveStore, useMounted, useStore, type Store } from "@/lib/store";
+import { goHash, subscribeHash } from "@/components/cases/case-tracker";
 import { FEED_KEY, type FeedProduct } from "@/lib/product-feed";
 import { fmtMoney } from "@/components/profit-sheet/format";
-import { useStores } from "@/components/cases/store-overview";
+import { StoreCards, domainOf, useStores, type CardData } from "@/components/cases/store-overview";
 import {
   COGS_KEY, COLLECTIONS_KEY, COSTS_KEY, FEE_PLAN_KEY, SITE_KEY, VAT_KEY,
   breakevenRoas, defaultFeePlan, groupProducts, noSite, noVat, txFee,
@@ -106,29 +107,74 @@ export function BerAlerts() {
 }
 
 function Inner() {
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
+  return hash === "loja" ? <OneStore /> : <Overview />;
+}
+
+/** Primeiro ecrã: um cartão por loja com os produtos fora do ideal. */
+function Overview() {
   const { tick, stores } = useStores();
+  const cards = useMemo<CardData[]>(() => {
+    void tick;
+    return stores.map((store) => {
+      const d = storeBer(store);
+      const site = readStoreFor<SiteSync>(SITE_KEY, store.id, noSite);
+      const ok = d.checked - d.rows.length;
+      return {
+        store,
+        domain: domainOf(site.url || ""),
+        badge: d.rows.length ? `${plural(d.rows.length, "produto fora do ideal", "produtos fora do ideal")}` : undefined,
+        bigLabel: "Fora do ideal",
+        big: String(d.rows.length),
+        sub: d.checked ? `em ${plural(d.checked, "produto com custo", "produtos com custo")}` : "Ainda não há produtos com Custo do COG",
+        cells: [
+          { label: `Acima de ${fmtBer(BER_MAX)}`, value: String(d.above), tone: d.above ? "destructive" : undefined },
+          { label: `Abaixo de ${fmtBer(BER_MIN)}`, value: String(d.below), tone: d.below ? "primary" : undefined },
+          { label: "No ideal", value: String(ok), tone: ok ? "success" : undefined },
+          { label: "Sem Custo do COG", value: String(d.noCost), tone: d.noCost ? "warning" : undefined },
+          { label: "Coleções afetadas", value: String(new Set(d.rows.flatMap((r) => (r.collections.length ? r.collections : [NO_COLLECTION]))).size) },
+        ],
+      };
+    });
+  }, [tick, stores]);
+  return (
+    <StoreCards
+      title="Alertas BER"
+      subtitle={`Produtos com Breakeven ROAS fora do ideal (${fmtBer(BER_MIN)} a ${fmtBer(BER_MAX)}). Escolhe uma loja.`}
+      cta="Ver alertas"
+      cards={cards}
+    />
+  );
+}
+
+/** Alertas da loja escolhida, por coleção. */
+function OneStore() {
+  const { tick, stores } = useStores();
+  const [active] = useStore<string>(ACTIVE_STORE_KEY, () => "main");
+  const store = stores.find((s) => s.id === active) ?? stores[0];
   const [filter, setFilter] = useState<"all" | Side>("all");
   const data = useMemo(() => {
     void tick;
-    return stores.map(storeBer);
-  }, [tick, stores]);
-  const above = data.reduce((n, d) => n + d.above, 0);
-  const below = data.reduce((n, d) => n + d.below, 0);
+    return storeBer(store);
+  }, [tick, store]);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Alertas BER</h1>
+          <Link href="/ber-alerts" onClick={(e) => { e.preventDefault(); goHash(""); }} className="mb-1 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="size-4" /> Lojas
+          </Link>
+          <h1 className="text-2xl font-semibold">Alertas BER <span className="text-muted-foreground">· {store.name}</span></h1>
           <p className="text-muted-foreground">
-            Produtos com Breakeven ROAS fora do ideal ({fmtBer(BER_MIN)} a {fmtBer(BER_MAX)}), por loja e coleção.
+            Produtos com Breakeven ROAS fora do ideal ({fmtBer(BER_MIN)} a {fmtBer(BER_MAX)}), por coleção.
           </p>
         </div>
         <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
           {([
-            ["all", `Todos (${above + below})`],
-            ["above", `Acima de ${fmtBer(BER_MAX)} (${above})`],
-            ["below", `Abaixo de ${fmtBer(BER_MIN)} (${below})`],
+            ["all", `Todos (${data.rows.length})`],
+            ["above", `Acima de ${fmtBer(BER_MAX)} (${data.above})`],
+            ["below", `Abaixo de ${fmtBer(BER_MIN)} (${data.below})`],
           ] as const).map(([k, label]) => (
             <button
               key={k}
@@ -141,7 +187,7 @@ function Inner() {
         </div>
       </div>
 
-      {data.map((d) => <StoreSection key={d.store.id} data={d} filter={filter} />)}
+      <StoreSection data={data} filter={filter} />
     </div>
   );
 }
@@ -163,7 +209,7 @@ function StoreSection({ data, filter }: { data: StoreBer; filter: "all" | Side }
             {data.rows.length
               ? `${plural(data.rows.length, "produto fora do ideal", "produtos fora do ideal")} em ${plural(data.checked, "produto com custo", "produtos com custo")}`
               : data.checked
-                ? `Todos os ${data.checked} produtos com custo estão entre ${fmtBer(BER_MIN)} e ${fmtBer(BER_MAX)}`
+                ? data.checked === 1 ? `O produto com custo está entre ${fmtBer(BER_MIN)} e ${fmtBer(BER_MAX)}` : `Todos os ${data.checked} produtos com custo estão entre ${fmtBer(BER_MIN)} e ${fmtBer(BER_MAX)}`
                 : "Ainda não há produtos com Custo do COG"}
             {data.noCost > 0 && <span className="text-amber-400"> · {plural(data.noCost, "sem Custo do COG", "sem Custo do COG")}</span>}
           </div>
