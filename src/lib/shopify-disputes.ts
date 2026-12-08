@@ -52,9 +52,9 @@ type Node = {
   } | null;
 };
 
-const QUERY = `query($after: String) {
+const QUERY = `query($after: String, $q: String) {
   shopifyPaymentsAccount {
-    disputes(first: 50, after: $after, sortKey: INITIATED_AT, reverse: true) {
+    disputes(first: 50, after: $after, query: $q, reverse: true) {
       pageInfo { hasNextPage endCursor }
       nodes {
         id legacyResourceId status type
@@ -81,7 +81,8 @@ export async function fetchDisputes(link: ShopifyLinkRow, db: SupabaseClient): P
   let after: string | null = null;
   for (let page = 0; page < 4; page++) {
     type R = { shopifyPaymentsAccount: { disputes: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: Node[] } } | null };
-    const data: R = await gql<R>(QUERY, { after });
+    const q = `initiated_at:>=${new Date(since).toISOString().slice(0, 10)}`;
+    const data: R = await gql<R>(QUERY, { after, q });
     const conn = data.shopifyPaymentsAccount?.disputes;
     if (!conn) break;
     for (const n of conn.nodes) out.push(toDispute(n, link.shop_domain));
