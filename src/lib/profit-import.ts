@@ -29,7 +29,6 @@ export const PFIELDS: { key: PField; label: string; tests: RegExp[]; percent?: b
   { key: "cogs", label: "COGS", tests: [/^cogs?$|cost of goods|custo d[oe]s? produto|custo d[ao]s? mercadoria|product cost/, /\bcogs?\b/] },
   { key: "adsMeta", label: "Ads Meta", tests: [/(ads|ad spend|adspend|gasto|spend|custo).*(meta|facebook|fb)|(meta|facebook|fb).*(ads|gasto|spend)/, /^(meta|facebook|fb)$/] },
   { key: "adsGoogle", label: "Ads Google", tests: [/(ads|gasto|spend|custo).*google|google.*(ads|gasto|spend)/, /^google$/] },
-  { key: "txFee", label: "Taxas transação", tests: [/taxa.*(transac|pagament)|transaction fee|payment fee|shopify payments/, /^(taxas?|fees?)$/] },
   { key: "sessions", label: "Sessões", tests: [/^(sessoes|sessions|sessao|session|visitas|visits)$/, /sess(oe|io)ns?|visitas|visits/], integer: true },
   { key: "atc", label: "ATC %", tests: [/^atc|add to cart|carrinho/], percent: true },
   { key: "cvr", label: "CVR %", tests: [/^cvr|conversion rate|conversao|^cr$/], percent: true },

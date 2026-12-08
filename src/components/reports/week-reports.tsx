@@ -6,7 +6,7 @@ import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/compone
 import { useMounted, useStoreTick } from "@/lib/store";
 import { addDays, asDate, todayInLisbon, weekStart, WEEKDAYS_SHORT } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
-import { averageDays, computeDay, isTracked } from "@/lib/profit-sheet";
+import { averageDays, computeDay, cvrOf, isTracked } from "@/lib/profit-sheet";
 import { expensesBetween, statsBetween } from "@/lib/period-stats";
 import { fmtInt, fmtMoney, fmtPct, fmtX } from "@/components/profit-sheet/format";
 
@@ -151,7 +151,7 @@ function WeekReportsInner() {
             {data.days.map(({ d, tracked, r, expenses }) => {
               const tone = tracked ? roasTone(r.roas, r.profit) : null;
               const inMonth = d.date >= span.from && d.date <= span.to;
-              const row: Row = { ...r, gross: d.gross ?? 0, discounts: d.discounts ?? 0, reversals: d.reversals ?? 0, orders: d.orders, aov: d.aov ?? null, cogs: d.cogs, atc: d.atc, checkout: d.checkout, cvr: d.cvr, expenses, finalProfit: r.profit - expenses };
+              const row: Row = { ...r, gross: d.gross ?? 0, discounts: d.discounts ?? 0, reversals: d.reversals ?? 0, orders: d.orders, aov: d.aov ?? null, cogs: d.cogs, atc: d.atc, checkout: d.checkout, cvr: cvrOf(d), expenses, finalProfit: r.profit - expenses };
               return (
                 <tr key={d.date} className={cn("border-b border-border", d.date === today && "bg-primary/5", !inMonth && "opacity-60")}>
                   <td className="sticky left-0 z-10 whitespace-nowrap bg-card px-4 py-3 font-medium">

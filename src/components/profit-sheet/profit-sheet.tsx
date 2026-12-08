@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FileSpreadsheet, Share2, StickyNote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
-  computeDay, daysInMonth, isoDate, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays,
+  computeDay, cvrOf, daysInMonth, isoDate, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays,
   type Averages, type DayInput, type DayResult, type FeeSettings, type Totals,
 } from "@/lib/profit-sheet";
 import { ACTIVE_STORE_KEY, ALL_STORES, readStore, useActiveStoreName, useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
@@ -19,7 +19,7 @@ import { getDays } from "@/lib/data";
 import { decodeShare, encodeShare, type SharePayload } from "./share";
 import { EditableCell, type Source } from "./editable-cell";
 import { ProfitSummary } from "./summary";
-import { fmtInt, fmtMoney, fmtPct } from "./format";
+import { fmtInt, fmtMoney, fmtPct, fmtX } from "./format";
 
 // ---------- colunas ----------
 
@@ -69,15 +69,16 @@ const columns: Column[] = [
   { key: "cashback", group: "ads", label: "Cashback", hint: "Cashback do cartão sobre o gasto em anúncios", cell: (_, r) => fmtMoney(r.cashback), total: (t) => fmtMoney(t.cashback) },
 
   { key: "googleAgency", group: "fees", label: "Agência Google", hint: "% sobre o gasto Google", cell: (_, r) => fmtMoney(r.googleAgency), total: (t) => fmtMoney(t.googleAgency) },
-  { key: "txFee", group: "fees", label: "Taxas transação", hint: "% do fornecedor de pagamentos sobre a receita bruta (pode ser corrigida à mão)", input: { field: "txFee", source: "shopify" }, total: (t) => fmtMoney(t.txFee) },
+  { key: "txFee", group: "fees", label: "Taxas transação", hint: "Receita bruta × % de taxas de transação (em Alterar taxas)", cell: (_, r) => fmtMoney(r.txFee), total: (t) => fmtMoney(t.txFee) },
 
   { key: "totalCost", group: "result", label: "Custo total", hint: "COGS + anúncios + agências + taxas − cashback", cell: (_, r) => fmtMoney(r.totalCost), total: (t) => fmtMoney(t.totalCost) },
   { key: "profit", group: "result", label: "Lucro", cell: (_, r) => fmtMoney(r.profit), total: (t) => fmtMoney(t.profit), tone: profitTone },
   { key: "margin", group: "result", label: "Margem", cell: (_, r) => fmtPct(r.margin), total: (t) => fmtPct(t.margin), tone: marginTone },
+  { key: "roas", group: "result", label: "ROAS", hint: "Receita líquida ÷ gasto em anúncios", cell: (_, r) => fmtX(r.roas), total: (t) => fmtX(t.roas), tone: marginTone },
 
   { key: "sessions", group: "metrics", label: "Sessões", input: { field: "sessions", source: "manual", integer: true }, total: (t) => fmtInt(t.sessions) },
   { key: "atc", group: "metrics", label: "ATC", hint: "Add to cart rate", input: { field: "atc", source: "manual", unit: "%" }, avg: (a) => fmtPct(a.atc) },
-  { key: "cvr", group: "metrics", label: "CVR", hint: "Taxa de conversão", input: { field: "cvr", source: "manual", unit: "%" }, avg: (a) => fmtPct(a.cvr) },
+  { key: "cvr", group: "metrics", label: "CVR", hint: "Encomendas ÷ sessões × 100", cell: (d) => fmtPct(cvrOf(d)), avg: (a) => fmtPct(a.cvr) },
 ];
 
 const toneClass = (t: Tone) =>

@@ -78,6 +78,12 @@ export type DayResult = {
 const n = (v: number | null | undefined) => v ?? 0;
 const ratio = (a: number, b: number) => (b ? a / b : null);
 
+/** CVR (%) = encomendas ÷ sessões × 100. Sem sessões, usa o valor guardado (ex.: importado). */
+export function cvrOf(d: Pick<DayInput, "orders" | "sessions" | "cvr">): number | null {
+  if (d.sessions && d.sessions > 0 && d.orders !== null && d.orders !== undefined) return (d.orders / d.sessions) * 100;
+  return d.cvr ?? null;
+}
+
 export function isTracked(d: DayInput) {
   return d.gross !== null;
 }
@@ -97,7 +103,8 @@ export function computeDay(d: DayInput, s: FeeSettings): DayResult {
   const cashback = d.fixed ? d.fixed.cashback : (cashbackBase * fees.cashbackPct) / 100;
   const metaAgency = d.fixed ? d.fixed.metaAgency : (adsMeta * fees.metaAgencyPct) / 100;
   const googleAgency = d.fixed ? d.fixed.googleAgency : (adsGoogle * fees.googleAgencyPct) / 100;
-  const txFee = d.txFee ?? (n(d.gross) * fees.txPct) / 100;
+  // Sempre calculada: % do fornecedor de pagamentos sobre a receita bruta (não se edita à mão).
+  const txFee = d.fixed ? n(d.txFee) : (n(d.gross) * fees.txPct) / 100;
   const totalCost = n(d.cogs) + adSpend + metaAgency + googleAgency + txFee - cashback;
   const profit = netRev - totalCost;
   return {
@@ -282,6 +289,11 @@ export function averageDays(days: DayInput[], fees: FeeSettings): Averages {
     cogPct: mean(results.map((r) => (r.netRev > 0 ? r.cogPct : null))),
     atc: mean(tracked.map((d) => d.atc)),
     checkout: mean(tracked.map((d) => d.checkout)),
-    cvr: mean(tracked.map((d) => d.cvr)),
+    cvr: (() => {
+      // Período: soma das encomendas ÷ soma das sessões (só dias com sessões).
+      const withSessions = tracked.filter((d) => (d.sessions ?? 0) > 0 && d.orders !== null);
+      const sessions = withSessions.reduce((s, d) => s + (d.sessions ?? 0), 0);
+      return sessions > 0 ? (withSessions.reduce((s, d) => s + (d.orders ?? 0), 0) / sessions) * 100 : mean(tracked.map(cvrOf));
+    })(),
   };
 }

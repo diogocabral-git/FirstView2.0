@@ -8,7 +8,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { useMounted, useStore, useStoreTick, readStore } from "@/lib/store";
 import { addDays, asDate, MONTHS_LONG, todayInLisbon, WEEKDAYS_LONG, weekdayShort } from "@/lib/dates";
-import { computeDay, defaultFeeSettings, FEES_KEY, isTracked, blankMonth, monthStorageKey, type DayInput, type FeeSettings } from "@/lib/profit-sheet";
+import { computeDay, cvrOf, defaultFeeSettings, FEES_KEY, isTracked, blankMonth, monthStorageKey, type DayInput, type FeeSettings } from "@/lib/profit-sheet";
 import { fmtInt, fmtMoney, fmtPct } from "@/components/profit-sheet/format";
 
 // O Daily Report é só a folha do dia, gerada a partir do que foi preenchido na Profit Sheet.
@@ -130,7 +130,7 @@ function DailyReportsInner() {
           <Section title="Métricas">
             <Stat label="ATC" value={v(fmtPct(psDay?.atc))} />
             <Stat label="Checkout" value={v(fmtPct(psDay?.checkout))} />
-            <Stat label="CVR" value={v(fmtPct(psDay?.cvr))} />
+            <Stat label="CVR" value={v(fmtPct(psDay ? cvrOf(psDay) : null))} />
           </Section>
           </div>
 
