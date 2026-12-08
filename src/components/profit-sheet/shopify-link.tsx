@@ -5,6 +5,7 @@ import { Loader2, RefreshCw, ShieldCheck, Store, Trash2, X } from "lucide-react"
 import { cn } from "@/lib/utils";
 import { blankMonth, monthStorageKey, type DayInput } from "@/lib/profit-sheet";
 import { readStore, writeStore } from "@/lib/store";
+import { addDays, todayInLisbon } from "@/lib/dates";
 
 // Ligação só de leitura à Shopify: preenche receita bruta, descontos, reembolsos, encomendas e sessões.
 // As credenciais vão direto para o servidor e ficam encriptadas; o browser nunca as volta a ver.
@@ -125,6 +126,7 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
   });
 
   const link = status?.link;
+  const yesterday = addDays(todayInLisbon(), -1);
   const input = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
 
   return (
@@ -176,12 +178,12 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
           <div className="min-w-0 flex-1">
             <p className="font-medium">{link.shop}</p>
             <p className="text-sm text-muted-foreground">
-              {link.lastSyncedAt ? `Última sincronização: ${when.format(new Date(link.lastSyncedAt))}` : "Ainda não sincronizado"} · todos os dias às 5h, os últimos 3 dias
+              {link.lastSyncedAt ? `Última sincronização: ${when.format(new Date(link.lastSyncedAt))}` : "Ainda não sincronizado"} · cada dia é preenchido às 00:10 do dia seguinte
             </p>
             {link.lastError && <p className="mt-1 text-sm text-red-400">Último erro: {link.lastError}</p>}
           </div>
           <button onClick={sync} disabled={!!busy} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">
-            <RefreshCw className={cn("size-3.5", busy === "sync" && "animate-spin")} /> Sincronizar {fmtDay(from)} a {fmtDay(to)}
+            <RefreshCw className={cn("size-3.5", busy === "sync" && "animate-spin")} /> Sincronizar {fmtDay(from)} a {fmtDay(to < yesterday ? to : yesterday)}
           </button>
           {status.canManage && (
             <button aria-label="Desligar a Shopify" onClick={disconnect} disabled={!!busy} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>

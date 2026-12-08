@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { shopifyAccess } from "@/lib/shopify-auth";
-import { syncLink, todayIn, type ShopifyLinkRow } from "@/lib/shopify-sync";
+import { lastFullDay, syncLink, type ShopifyLinkRow } from "@/lib/shopify-sync";
 
 // "Sincronizar agora": lê os dias pedidos na Shopify (só leitura) e grava-os na Profit Sheet.
 
@@ -15,9 +15,11 @@ export async function POST(request: Request) {
   const { data: link } = await a.db.from("shopify_links").select("*").eq("owner_id", a.ownerId).eq("store_id", a.storeId).maybeSingle();
   if (!link) return NextResponse.json({ error: "Esta loja ainda não está ligada à Shopify." }, { status: 404 });
 
-  const today = todayIn((link as ShopifyLinkRow).timezone);
-  let to = isDate(body.to) && body.to < today ? body.to : today;
-  let from = isDate(body.from) ? body.from : to.slice(0, 8) + "01";
+  // Só dias completos: hoje fica de fora (é preenchido às 00:10 de amanhã).
+  const last = lastFullDay((link as ShopifyLinkRow).timezone);
+  let from = isDate(body.from) ? body.from : last.slice(0, 8) + "01";
+  let to = isDate(body.to) && body.to < last ? body.to : last;
+  if (from > last) return NextResponse.json({ error: "Este período ainda não tem dias completos. Cada dia é preenchido às 00:10 do dia seguinte." }, { status: 400 });
   if (from > to) [from, to] = [to, from];
   // No máximo ~1 ano por pedido.
   const min = new Date(Date.parse(`${to}T12:00:00Z`) - 366 * 86_400_000).toISOString().slice(0, 10);

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { integrations, type IntegrationConnection } from "@/lib/integrations";
 import { createServiceClient } from "@/lib/supabase/server";
-import { syncLink, todayIn, type ShopifyLinkRow } from "@/lib/shopify-sync";
+import { lastFullDay, syncLink, type ShopifyLinkRow } from "@/lib/shopify-sync";
 
 export const maxDuration = 300;
 
@@ -46,8 +46,9 @@ export async function GET(request: Request) {
   const { data: links } = await supabase.from("shopify_links").select("*").eq("pending", false);
   const shopify = await Promise.allSettled(
     ((links ?? []) as ShopifyLinkRow[]).map(async (link) => {
-      const to = todayIn(link.timezone);
-      const from = new Date(Date.parse(`${to}T12:00:00Z`) - 3 * 86_400_000).toISOString().slice(0, 10);
+      // Corre às 00:10: preenche ontem (e volta a ler os 2 dias antes, para apanhar reembolsos e correções).
+      const to = lastFullDay(link.timezone);
+      const from = new Date(Date.parse(`${to}T12:00:00Z`) - 2 * 86_400_000).toISOString().slice(0, 10);
       await syncLink(supabase, link, from, to);
       return { store: link.store_id, from, to };
     }),

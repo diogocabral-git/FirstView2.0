@@ -409,6 +409,11 @@ export async function syncLink(db: SupabaseClient, link: ShopifyLinkRow, from: s
   }
 }
 
+/** Último dia completo (ontem) no fuso da loja: um dia só é preenchido depois de acabar. */
+export function lastFullDay(timezone: string | null) {
+  return new Date(Date.parse(`${todayIn(timezone)}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Hoje no fuso da loja (YYYY-MM-DD). */
 export function todayIn(timezone: string | null) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timezone || "Europe/Lisbon", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
