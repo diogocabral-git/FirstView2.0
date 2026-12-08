@@ -41,10 +41,39 @@ export const REQUIRED_EVIDENCE: Record<string, string[]> = {
   "Subscrição cancelada": ["Motivo oficial do chargeback", "Encomenda e pagamento", "Política de devoluções", "Emails com o cliente"],
 };
 
-/** Provas que faltam para o motivo do caso. As ofertas contam como reunidas se houver ofertas registadas. */
+/* ---------- Documentos do caso ---------- */
+
+export type CaseDocument = {
+  id: string;
+  name: string;
+  /** Tipo de prova (as mesmas opções de "Provas reunidas"). */
+  category: string;
+  url?: string;
+  /** Texto do documento (colado do PDF), para ler sem sair da plataforma. */
+  text?: string;
+  notes?: string;
+  addedAt: string;
+  addedBy?: string | null;
+  updatedAt?: string;
+};
+
+export function documentsOf(v: unknown): CaseDocument[] {
+  if (typeof v !== "string" || !v) return [];
+  try {
+    const arr = JSON.parse(v);
+    return Array.isArray(arr) ? arr.filter((d) => d && typeof d === "object" && d.id) : [];
+  } catch {
+    return [];
+  }
+}
+export const documentsToString = (list: CaseDocument[]) => (list.length ? JSON.stringify(list) : null);
+
+/** Provas que faltam para o motivo do caso. Contam as marcadas, os documentos guardados de cada tipo
+ *  e as ofertas registadas. */
 export function missingEvidence(r: Record<string, unknown>) {
   const need = REQUIRED_EVIDENCE[String(r.reason ?? "")] ?? ["Motivo oficial do chargeback", "Encomenda e pagamento"];
   const have = new Set(checkedOf(r.evidence));
+  for (const d of documentsOf(r.documents)) have.add(d.category);
   if (offersOf(r.offers).length) have.add("Ofertas ao cliente");
   return { need, missing: need.filter((x) => !have.has(x)) };
 }
@@ -82,7 +111,7 @@ export function chargebackInsights(r: CaseRecord, today: string, money: (n: numb
 
   const due = s("dueDate");
   const st = String(r.status);
-  if (due && (st === "needs_response" || !st)) {
+  if (due && (st === "needs_response" || st === "gathering" || !st)) {
     const left = daysBetween(today, due);
     out.push(left < 0 ? { tone: "bad", text: `O prazo para provas passou há ${-left} dia${left === -1 ? "" : "s"}.` } : { tone: left <= 3 ? "warning" : "neutral", text: left === 0 ? "O prazo para provas termina hoje." : `Faltam ${left} dia${left === 1 ? "" : "s"} para o prazo das provas.` });
   }
@@ -298,8 +327,8 @@ export function nextStep(r: CaseRecord, today: string): NextStep | null {
   const s = (k: string) => (typeof r[k] === "string" && r[k] ? String(r[k]) : "");
   const due = s("dueDate");
   const late = due && due < today;
-  if (r.status === "submitted") return { tone: "neutral", text: "Esperar pela decisão do banco e registar o resultado (Ganho / Perdido).", short: "Esperar decisão do banco" };
-  if (r.status !== "needs_response") return null;
+  if (r.status === "submitted" || r.status === "under_review") return { tone: "neutral", text: "Esperar pela decisão do banco e registar o resultado (Ganho / Perdido).", short: "Esperar decisão do banco" };
+  if (r.status !== "needs_response" && r.status !== "gathering") return null;
   if (late) return { tone: "bad", text: "Prazo das provas passou: confirmar no Shopify se ainda dá para responder ou marcar como Perdido / Aceite.", short: "Prazo passou: confirmar no Shopify" };
   if (!r.reason) return { tone: "warning", text: "Escolher o motivo oficial do chargeback.", short: "Escolher motivo" };
   if (!due) return { tone: "warning", text: "Preencher o prazo para provas (\"Automatic submission\" no Shopify).", short: "Preencher prazo" };
@@ -313,4 +342,112 @@ export function nextStep(r: CaseRecord, today: string): NextStep | null {
 export function evidenceProgress(r: CaseRecord) {
   const { need, missing } = missingEvidence(r);
   return { done: need.length - missing.length, total: need.length };
+}
+
+/* ---------- Juntar os chargebacks do Shopify aos casos ---------- */
+
+/** Formato devolvido por /api/shopify/disputes (ver src/lib/shopify-disputes.ts). */
+export type SyncedDispute = {
+  id: string; status: string; type: string; amount: number; currency: string; reason: string; networkReasonCode: string | null;
+  initiatedAt: string; evidenceDueBy: string | null; evidenceSentOn: string | null; finalizedOn: string | null;
+  order: { name: string; createdAt: string | null; total: number | null; customer: string | null; email: string | null; products: string[]; tracking: { number: string | null; company: string | null } | null; fulfilledAt: string | null; deliveredAt: string | null; adminUrl: string | null } | null;
+};
+
+const SHOPIFY_REASON: Record<string, string> = {
+  PRODUCT_NOT_RECEIVED: "Produto não recebido",
+  FRAUDULENT: "Fraude",
+  UNRECOGNIZED: "Não reconhecido",
+  NOT_RECOGNIZED: "Não reconhecido",
+  PRODUCT_UNACCEPTABLE: "Não corresponde à descrição",
+  DUPLICATE: "Cobrança duplicada",
+  CREDIT_NOT_PROCESSED: "Crédito não processado",
+  SUBSCRIPTION_CANCELED: "Subscrição cancelada",
+  SUBSCRIPTION_CANCELLED: "Subscrição cancelada",
+};
+/** Estado do Shopify → estado do caso. "A reunir provas" é só nosso: se o Shopify ainda diz
+ *  "precisa de resposta", mantém-se. */
+function mapStatus(s: string, local: string | undefined) {
+  switch (s) {
+    case "NEEDS_RESPONSE": return local === "gathering" ? "gathering" : "needs_response";
+    case "UNDER_REVIEW": return "under_review";
+    case "WON": return "won";
+    case "LOST": return "lost";
+    case "ACCEPTED":
+    case "CHARGE_REFUNDED": return "accepted";
+    default: return local ?? "needs_response";
+  }
+}
+const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : null);
+const normOrder = (o: unknown) => String(o ?? "").replace(/^#/, "").toUpperCase().trim();
+
+export type MergeResult = { records: CaseRecord[]; added: number; updated: number; log: { id: string; text: string }[] };
+
+/** Junta os chargebacks do Shopify aos casos: cria os que faltam e atualiza estado, valor, prazo e motivo
+ *  dos que já existem (pelo id do Shopify ou, na primeira vez, pela encomenda). Campos preenchidos à mão
+ *  (cliente, notas, provas, documentos…) não são apagados. */
+export function mergeShopifyDisputes(records: CaseRecord[], disputes: SyncedDispute[], labelOf: (status: string) => string): MergeResult {
+  const out = records.map((r) => ({ ...r }));
+  const log: MergeResult["log"] = [];
+  let added = 0;
+  let updated = 0;
+  const used = new Set<string>();
+  for (const d of disputes) {
+    let rec = out.find((r) => r.shopifyId === d.id);
+    if (!rec && d.order) {
+      // Primeira sincronização: liga a um caso criado à mão com a mesma encomenda (e ainda sem id do Shopify).
+      const want = normOrder(d.order.name);
+      rec = out.find((r) => !r.shopifyId && !used.has(r.id) && normOrder(r.order) === want && (!r.disputedAmount || Math.abs(Number(r.disputedAmount) - d.amount) < 0.01));
+    }
+    const status = mapStatus(d.status, rec ? String(rec.status) : undefined);
+    const fromShopify: Record<string, string | number | null> = {
+      shopifyId: d.id,
+      shopifyStatus: d.status,
+      status,
+      disputedAmount: d.amount,
+      currency: d.currency,
+      dueDate: day(d.evidenceDueBy),
+      type: d.type === "INQUIRY" ? "Pedido de informação" : "Chargeback",
+      platform: "Shopify Payments",
+      networkReasonCode: d.networkReasonCode,
+      evidenceSentOn: day(d.evidenceSentOn),
+      finalizedOn: day(d.finalizedOn),
+      shopifyOrderUrl: d.order?.adminUrl ?? null,
+    };
+    // Só preenchem campos vazios (não estragam o que a equipa escreveu).
+    const fillEmpty: Record<string, string | number | null> = {
+      order: d.order ? (d.order.name.startsWith("#") ? d.order.name : `#${d.order.name}`) : null,
+      reason: SHOPIFY_REASON[d.reason] ?? "Outro",
+      customer: d.order?.customer ?? null,
+      email: d.order?.email ?? null,
+      product: d.order?.products.join(", ") || null,
+      orderValue: d.order?.total ?? null,
+      orderDate: day(d.order?.createdAt),
+      fulfilledAt: day(d.order?.fulfilledAt),
+      deliveredAt: day(d.order?.deliveredAt),
+      trackingNumber: d.order?.tracking?.number ?? null,
+      carrier: d.order?.tracking?.company ?? null,
+    };
+    if (!rec) {
+      const id = `shp${d.id}`;
+      const created: CaseRecord = { id, date: day(d.initiatedAt) ?? "", amount: d.amount, status, createdBy: "Shopify" };
+      for (const [k, v] of Object.entries({ ...fillEmpty, ...fromShopify })) if (v !== null && v !== "") created[k] = v;
+      out.push(created);
+      used.add(id);
+      added++;
+      log.push({ id, text: `Importado do Shopify (${labelOf(status)})` });
+      continue;
+    }
+    used.add(rec.id);
+    const before = { ...rec };
+    for (const [k, v] of Object.entries(fromShopify)) if (v !== null) rec[k] = v;
+    for (const [k, v] of Object.entries(fillEmpty)) if (v !== null && v !== "" && (rec[k] === null || rec[k] === undefined || rec[k] === "")) rec[k] = v;
+    rec.amount = d.amount;
+    if (!rec.date) rec.date = day(d.initiatedAt) ?? rec.date;
+    const changed = Object.keys(rec).some((k) => rec![k] !== before[k]);
+    if (changed) {
+      updated++;
+      if (before.status !== rec.status) log.push({ id: rec.id, text: `Shopify: ${labelOf(String(before.status))} → ${labelOf(String(rec.status))}` });
+    }
+  }
+  return { records: out, added, updated, log };
 }

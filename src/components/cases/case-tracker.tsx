@@ -7,11 +7,14 @@ import { AlertTriangle, ArrowLeft, Lock, RotateCcw, ExternalLink, MessageSquareP
 import { cn } from "@/lib/utils";
 import { useActiveStoreName, useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
 import { StoreOverview } from "@/components/cases/store-overview";
+import { CaseDocuments } from "@/components/cases/case-documents";
+import { ChargebacksBoard } from "@/components/cases/chargebacks-board";
+import { ShopifySyncButton } from "@/components/cases/shopify-disputes-sync";
 import { addDays, dayShort, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { sumDays } from "@/lib/profit-sheet";
 import { APPROVAL_STATES, CHECK_SEP, checkedOf, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
-import { OFFER_ANSWERS, chargebackInsights, evidenceProgress, nextStep, missingEvidence, offerValue, offersOf, offersToString, parseChargeback, type Offer } from "@/lib/chargebacks";
+import { OFFER_ANSWERS, chargebackInsights, nextStep, missingEvidence, offerValue, offersOf, offersToString, parseChargeback, type Offer } from "@/lib/chargebacks";
 import { useAuthorName } from "@/lib/supabase/use-username";
 import { askConfirm, askText, showNotice } from "@/components/ui/dialog";
 import { PeriodSelect, customLabel, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
@@ -209,6 +212,14 @@ function Inner({ config }: { config: CaseConfig }) {
     return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "EUR";
   })();
   const money = (n: number) => fmtCur(n, pageCur);
+  const guideEl = config.guide ? (
+    <details className="rounded-xl border border-border bg-card px-5 py-3 text-sm">
+      <summary className="cursor-pointer font-medium">Como tratar um {config.item}: passo a passo</summary>
+      <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-muted-foreground">
+        {config.guide.map((g) => <li key={g}>{g}</li>)}
+      </ol>
+    </details>
+  ) : null;
   const showReasons = !config.hideStats && reasons.length > 0;
 
   return (
@@ -223,7 +234,8 @@ function Inner({ config }: { config: CaseConfig }) {
           <h1 className="text-2xl font-semibold">{config.title}{config.storeOverview && <span className="text-muted-foreground"> · {storeName}</span>}</h1>
           <p className="text-muted-foreground">{config.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {config.kind === "chargebacks" && <ShopifySyncButton config={config} setRecords={setRecords} addLog={addLog} />}
           <PeriodSelect value={period} today={today} onChange={setPeriod} allowFuture />
           <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
             <Plus className="size-4" /> {config.newLabel}
@@ -231,14 +243,8 @@ function Inner({ config }: { config: CaseConfig }) {
         </div>
       </div>
 
-      {config.guide && (
-        <details className="rounded-xl border border-border bg-card px-5 py-3 text-sm">
-          <summary className="cursor-pointer font-medium">Como tratar um {config.item}: passo a passo</summary>
-          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-muted-foreground">
-            {config.guide.map((g) => <li key={g}>{g}</li>)}
-          </ol>
-        </details>
-      )}
+      {config.kind !== "chargebacks" && (<>
+      {guideEl}
 
       {config.outcomeStats && (() => {
         const won = records.filter((r) => (config.outcome ? outcomeOf(config, r) === "Ganha" : statusOf(r.status).won));
@@ -309,6 +315,7 @@ function Inner({ config }: { config: CaseConfig }) {
           </div>
         </div>
       )}
+      </>)}
 
       {editing && (
         <CaseForm
@@ -332,6 +339,7 @@ function Inner({ config }: { config: CaseConfig }) {
         />
       )}
 
+      {config.kind !== "chargebacks" ? (
       <section className={cn("grid grid-cols-1 gap-4", showReasons && "xl:grid-cols-[1fr_320px]")}>
         <div className="min-w-0 rounded-xl border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
@@ -376,8 +384,6 @@ function Inner({ config }: { config: CaseConfig }) {
                 <tr className="border-b border-border">
                   <th className="px-4 py-2.5 text-left font-medium">Data</th>
                   {tableFields.map((f) => <th key={f.key} className={cn("px-4 py-2.5 font-medium", isNum(f.type) ? "text-right" : "text-left")}>{f.label}</th>)}
-                  {config.kind === "chargebacks" && <th className="px-4 py-2.5 text-left font-medium">Provas</th>}
-                  {config.kind === "chargebacks" && <th className="px-4 py-2.5 text-left font-medium">Próximo passo</th>}
                   <th className="px-4 py-2.5 text-right font-medium">{amountLabel}</th>
                   {config.approval && <th className="px-4 py-2.5 text-left font-medium">Aprovação do reembolso</th>}
                   <th className="px-4 py-2.5 text-left font-medium">Estado</th>
@@ -386,7 +392,7 @@ function Inner({ config }: { config: CaseConfig }) {
               <tbody>
                 {visible.length === 0 && (
                   <tr>
-                    <td colSpan={tableFields.length + (config.approval ? 4 : 3) + (config.kind === "chargebacks" ? 2 : 0)} className="px-4 py-12 text-center text-muted-foreground">
+                    <td colSpan={tableFields.length + (config.approval ? 4 : 3)} className="px-4 py-12 text-center text-muted-foreground">
                       Ainda não há {config.item}s {statusFilter === "all" ? "neste período" : "com este filtro"}.{" "}
                       <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar</button>
                     </td>
@@ -406,16 +412,6 @@ function Inner({ config }: { config: CaseConfig }) {
                           </td>
                         );
                       })}
-                      {config.kind === "chargebacks" && (() => {
-                        const ev = evidenceProgress(r);
-                        const step = nextStep(r, today);
-                        return (
-                          <>
-                            <td className="px-4 py-2.5 whitespace-nowrap tabular-nums"><span className={ev.done === ev.total ? "text-emerald-400" : "text-muted-foreground"}>{ev.done}/{ev.total}</span></td>
-                            <td title={step?.text} className={cn("whitespace-nowrap px-4 py-2.5 text-xs font-medium", step ? stepText[step.tone] : "text-muted-foreground/50")}>{step ? step.short : "—"}</td>
-                          </>
-                        );
-                      })()}
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">{fmtCur(r.amount, curOf(config, r))}</td>
                       {config.approval && <td className="px-4 py-2.5"><ApprovalBadge config={config} record={r} /></td>}
                       <td className="px-4 py-2.5">
@@ -463,6 +459,9 @@ function Inner({ config }: { config: CaseConfig }) {
           </div>
         )}
       </section>
+      ) : (
+        <ChargebacksBoard config={config} records={records} today={today} span={span} periodLabel={customLabel(span)} gross={gross} money={money} onOpen={openCase} onStatus={changeStatus} onNew={() => setEditing("new")} guide={guideEl} />
+      )}
     </div>
   );
 }
@@ -748,7 +747,7 @@ function Decisions({ config, records, log, query, onOpen }: { config: CaseConfig
   );
 }
 
-function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onDelete, onReopen }: {
+function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onDelete, onReopen, docs }: {
   config: CaseConfig;
   record: CaseRecord;
   entries: CaseLogEntry[];
@@ -758,6 +757,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   onEdit: () => void;
   onDelete: () => void;
   onReopen: () => void;
+  docs?: React.ReactNode;
 }) {
   const [note, setNote] = useState("");
   const st = statusOf(record.status);
@@ -811,7 +811,10 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
         </div>
       </div>
       <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
-        <CaseFields config={config} record={record} className="min-w-0 space-y-5" />
+        <div className="min-w-0 space-y-6">
+          {docs}
+          <CaseFields config={config} record={record} className="min-w-0 space-y-5" />
+        </div>
         <div className="min-w-0 lg:border-l lg:border-border lg:pl-6">
           {config.approval ? (
             <>
@@ -946,6 +949,31 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
             addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...record, status: next })}`);
           }}
           onNote={(text) => addLog("note", text)}
+          docs={config.kind === "chargebacks" ? (
+            <CaseDocuments
+              config={config}
+              record={record}
+              username={username}
+              readOnly={isLocked(config, record)}
+              onSave={(documents, text) => {
+                setRecords((prev) => prev.map((p) => (p.id === id ? { ...p, documents } : p)));
+                addLog("edited", text);
+              }}
+              onFill={(text) => {
+                const found = parseMessage(text, config);
+                setRecords((prev) => prev.map((p) => {
+                  if (p.id !== id) return p;
+                  const next: CaseRecord = { ...p };
+                  for (const f of config.fields) {
+                    const v = found[f.key];
+                    if (!v || (next[f.key] !== null && next[f.key] !== undefined && next[f.key] !== "")) continue;
+                    next[f.key] = isNum(f.type) ? parseNumber(v) : v;
+                  }
+                  return next;
+                }));
+              }}
+            />
+          ) : undefined}
           onEdit={() => setEditing(true)}
           onReopen={async () => {
             const reason = await askText({
@@ -1088,7 +1116,6 @@ function OffersView({ offers, orderValue, cur }: { offers: Offer[]; orderValue: 
   );
 }
 
-const stepText: Record<Tone, string> = { neutral: "text-sky-300", warning: "text-amber-300", good: "text-emerald-400", bad: "text-red-400" };
 
 /** Prazo na lista: data e quantos dias faltam (a vermelho se passou, a amarelo nos últimos 3 dias). */
 function DueCell({ due, today }: { due: string; today: string }) {

@@ -231,6 +231,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       { key: "deliveredAt", label: "Entregue em (tracking)", type: "date", group: DATES },
       { key: "firstContact", label: "1.º contacto do cliente", type: "date", group: DATES },
       { key: "platform", label: "Plataforma", type: "select", options: platforms, default: "Shopify Payments", group: CHARGEBACK },
+      { key: "type", label: "Tipo", type: "select", options: ["Chargeback", "Pedido de informação"], default: "Chargeback", group: CHARGEBACK },
       {
         key: "reason", label: "Motivo", type: "select", required: true, inTable: true, group: CHARGEBACK,
         options: ["Produto não recebido", "Fraude", "Não reconhecido", "Não corresponde à descrição", "Produto não aceitável", "Cobrança duplicada", "Crédito não processado", "Subscrição cancelada", "Outro"],
@@ -255,8 +256,10 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       { key: "notes", label: "Notas", type: "textarea", group: EVIDENCE },
     ],
     statuses: [
-      { key: "needs_response", label: "Precisa de resposta", tone: "warning", open: true },
+      { key: "needs_response", label: "Precisa de resposta", tone: "bad", open: true },
+      { key: "gathering", label: "A reunir provas", tone: "warning", open: true },
       { key: "submitted", label: "Provas enviadas", tone: "neutral", open: true },
+      { key: "under_review", label: "Em análise no banco", tone: "warning", open: true },
       { key: "won", label: "Ganho", tone: "good", open: false, won: true },
       { key: "lost", label: "Perdido", tone: "bad", open: false, lost: true },
       { key: "accepted", label: "Aceite", tone: "bad", open: false, lost: true },
