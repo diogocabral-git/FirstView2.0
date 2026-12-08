@@ -63,6 +63,10 @@ export type CaseConfig = {
   storeOverview?: boolean;
   /** Esconder os resumos (cartões no topo e repartição por motivo). */
   hideStats?: boolean;
+  /** Separador com que a lista abre (por omissão "Todos"). */
+  startFilter?: string;
+  /** Passos do processo, mostrados num guia que se abre no topo da página. */
+  guide?: string[];
   /** Texto e exemplo da caixa "colar" no formulário de um caso novo. */
   paste?: { hint: string; placeholder: string };
 };
@@ -201,6 +205,14 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     rateLabel: "Taxa de chargeback",
     winRate: true,
     amountLabel: "Valor em disputa",
+    startFilter: "open",
+    guide: [
+      "Novo chargeback: abre a pasta do caso na Drive, copia o texto dos PDFs (motivo oficial, encomenda, histórico de emails) e cola tudo na caixa de cima. Carrega em Preencher.",
+      "Confirma o motivo, o valor em disputa e o prazo para provas (\"Automatic submission\" no Shopify). Cola o link da pasta da Drive.",
+      "Na ficha do caso, a caixa \"Próximo passo\" diz o que falta. Reúne as provas que faltam para o motivo e marca-as em \"Provas reunidas\".",
+      "Envia as provas no Shopify e muda o estado para \"Provas enviadas\".",
+      "Quando o banco decidir, muda o estado para Ganho ou Perdido. Usa as notas do histórico para registar contactos e decisões.",
+    ],
     amountFrom: "disputedAmount",
     currencyField: "currency",
     paste: {
@@ -225,7 +237,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       },
       { key: "currency", label: "Moeda", type: "select", required: true, options: CURRENCIES, default: "GBP", group: CHARGEBACK },
       { key: "disputedAmount", label: "Valor em disputa", type: "money", required: true, placeholder: "0,00", group: CHARGEBACK },
-      { key: "fee", label: "Taxa de chargeback", type: "money", inTable: true, placeholder: "8,32", group: CHARGEBACK },
+      { key: "fee", label: "Taxa de chargeback", type: "money", placeholder: "8,32", group: CHARGEBACK },
       { key: "dueDate", label: "Prazo para provas", type: "date", inTable: true, group: CHARGEBACK },
       { key: "claim", label: "O que o cliente alega", type: "textarea", placeholder: "Ex.: diz que não recebeu a encomenda e que contactou a loja sem resposta.", group: CHARGEBACK },
       {

@@ -288,3 +288,29 @@ export function parseChargeback(text: string, config: CaseConfig): Record<string
   }
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v));
 }
+
+/* ---------- Próximo passo (para orientar quem trata dos casos) ---------- */
+
+export type NextStep = { tone: "warning" | "good" | "bad" | "neutral"; text: string; short: string };
+
+/** O que falta fazer neste chargeback, pela ordem do processo. */
+export function nextStep(r: CaseRecord, today: string): NextStep | null {
+  const s = (k: string) => (typeof r[k] === "string" && r[k] ? String(r[k]) : "");
+  const due = s("dueDate");
+  const late = due && due < today;
+  if (r.status === "submitted") return { tone: "neutral", text: "Esperar pela decisão do banco e registar o resultado (Ganho / Perdido).", short: "Esperar decisão do banco" };
+  if (r.status !== "needs_response") return null;
+  if (late) return { tone: "bad", text: "Prazo das provas passou: confirmar no Shopify se ainda dá para responder ou marcar como Perdido / Aceite.", short: "Prazo passou: confirmar no Shopify" };
+  if (!r.reason) return { tone: "warning", text: "Escolher o motivo oficial do chargeback.", short: "Escolher motivo" };
+  if (!due) return { tone: "warning", text: "Preencher o prazo para provas (\"Automatic submission\" no Shopify).", short: "Preencher prazo" };
+  const { missing } = missingEvidence(r);
+  if (missing.length) return { tone: "warning", text: `Reunir provas: falta${missing.length === 1 ? "" : "m"} ${missing.length} (${missing.join(", ")}).`, short: `Reunir provas (falta${missing.length === 1 ? "" : "m"} ${missing.length})` };
+  if (!s("response")) return { tone: "warning", text: "Escolher a resposta a dar no Shopify.", short: "Escolher resposta" };
+  return { tone: "good", text: "Tudo pronto: enviar as provas no Shopify e mudar o estado para \"Provas enviadas\".", short: "Enviar provas no Shopify" };
+}
+
+/** Provas reunidas / necessárias, para a coluna da lista. */
+export function evidenceProgress(r: CaseRecord) {
+  const { need, missing } = missingEvidence(r);
+  return { done: need.length - missing.length, total: need.length };
+}

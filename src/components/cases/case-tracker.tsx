@@ -11,7 +11,7 @@ import { addDays, dayShort, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { sumDays } from "@/lib/profit-sheet";
 import { APPROVAL_STATES, CHECK_SEP, checkedOf, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
-import { OFFER_ANSWERS, chargebackInsights, missingEvidence, offerValue, offersOf, offersToString, parseChargeback, type Offer } from "@/lib/chargebacks";
+import { OFFER_ANSWERS, chargebackInsights, evidenceProgress, nextStep, missingEvidence, offerValue, offersOf, offersToString, parseChargeback, type Offer } from "@/lib/chargebacks";
 import { useAuthorName } from "@/lib/supabase/use-username";
 import { askConfirm, askText, showNotice } from "@/components/ui/dialog";
 import { PeriodSelect, customLabel, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
@@ -139,7 +139,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const [records, setRecords] = useStore<CaseRecord[]>(config.storageKey, empty);
   useMigrate(config, records);
   const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>(config.noAllFilter ? "open" : "all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>(config.startFilter ?? (config.noAllFilter ? "open" : "all"));
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CaseRecord | "new" | null>(null);
   const router = useRouter();
@@ -187,11 +187,19 @@ function Inner({ config }: { config: CaseConfig }) {
     return { label: o, count: items.length, amount: items.reduce((a, r) => a + r.amount, 0) };
   }).filter((r) => r.count > 0).sort((a, b) => b.amount - a.amount) ?? [];
 
+  // Casos em aberto aparecem sempre, seja qual for o período (com o período, um caso de outro mês "desaparecia").
+  const openFilter = (key: string) => key === "open" || !!config.statuses.find((s) => s.key === key)?.open;
+  const matchesFilter = (r: CaseRecord, key: string) =>
+    key === "all" || (key === "open" ? statusOf(r.status).open && approvalOf(config, r) !== "pending" : key.startsWith("ap:") ? approvalOf(config, r) === key.slice(3) : key.startsWith("out:") ? outcomeOf(config, r) === key.slice(4) : r.status === key);
+  const inScope = (r: CaseRecord, key: string) => (config.startFilter && openFilter(key)) || inPeriod(r.date);
+  const countFor = (key: string) => records.filter((r) => inScope(r, key) && matchesFilter(r, key)).length;
+  const dueOf = (r: CaseRecord) => (config.deadlineField && typeof r[config.deadlineField] === "string" && r[config.deadlineField] ? String(r[config.deadlineField]) : "9999");
   const visible = records
-    .filter((r) => query.trim() !== "" || inPeriod(r.date))
-    .filter((r) => query.trim() !== "" || statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open && approvalOf(config, r) !== "pending" : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : statusFilter.startsWith("out:") ? outcomeOf(config, r) === statusFilter.slice(4) : r.status === statusFilter))
+    .filter((r) => query.trim() !== "" || inScope(r, statusFilter))
+    .filter((r) => query.trim() !== "" || matchesFilter(r, statusFilter))
     .filter((r) => matchesSearch(r, query))
-    .sort((a, b) => b.date.localeCompare(a.date));
+    // Em aberto: o prazo mais próximo primeiro. Resto: mais recentes primeiro.
+    .sort((a, b) => (config.startFilter && openFilter(statusFilter) && !query.trim() ? dueOf(a).localeCompare(dueOf(b)) || b.date.localeCompare(a.date) : b.date.localeCompare(a.date)));
 
   const tableFields = config.fields.filter((f) => f.inTable);
   const unseen = config.approval ? unseenDecisions(records, log).length : 0;
@@ -222,6 +230,15 @@ function Inner({ config }: { config: CaseConfig }) {
           </button>
         </div>
       </div>
+
+      {config.guide && (
+        <details className="rounded-xl border border-border bg-card px-5 py-3 text-sm">
+          <summary className="cursor-pointer font-medium">Como tratar um {config.item}: passo a passo</summary>
+          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-muted-foreground">
+            {config.guide.map((g) => <li key={g}>{g}</li>)}
+          </ol>
+        </details>
+      )}
 
       {config.outcomeStats && (() => {
         const won = records.filter((r) => (config.outcome ? outcomeOf(config, r) === "Ganha" : statusOf(r.status).won));
@@ -329,12 +346,16 @@ function Inner({ config }: { config: CaseConfig }) {
               ].map((f) => (
                 <button key={f.key} onClick={() => setStatusFilter(f.key)} className={cn("rounded-md px-2.5 py-1", statusFilter === f.key ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>
                   {f.label}
+                  {config.startFilter && f.key !== "decisions" && (() => {
+                    const n = countFor(f.key);
+                    return n ? <span className={cn("ml-1.5 rounded-full px-1.5 text-xs tabular-nums", f.key === "needs_response" ? "bg-amber-500/20 text-amber-300" : "bg-muted-foreground/15")}>{n}</span> : null;
+                  })()}
                 </button>
               ))}
             </div>
             <label className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm">
               <Search className="size-4 text-muted-foreground" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cliente ou data (ex.: 03/12)" className="w-44 bg-transparent outline-none sm:w-56" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cliente, encomenda ou data (ex.: 03/12)" className="w-44 bg-transparent outline-none sm:w-56" />
             </label>
           </div>
           {statusFilter === "decisions" ? (
@@ -355,6 +376,8 @@ function Inner({ config }: { config: CaseConfig }) {
                 <tr className="border-b border-border">
                   <th className="px-4 py-2.5 text-left font-medium">Data</th>
                   {tableFields.map((f) => <th key={f.key} className={cn("px-4 py-2.5 font-medium", isNum(f.type) ? "text-right" : "text-left")}>{f.label}</th>)}
+                  {config.kind === "chargebacks" && <th className="px-4 py-2.5 text-left font-medium">Provas</th>}
+                  {config.kind === "chargebacks" && <th className="px-4 py-2.5 text-left font-medium">Próximo passo</th>}
                   <th className="px-4 py-2.5 text-right font-medium">{amountLabel}</th>
                   {config.approval && <th className="px-4 py-2.5 text-left font-medium">Aprovação do reembolso</th>}
                   <th className="px-4 py-2.5 text-left font-medium">Estado</th>
@@ -363,7 +386,7 @@ function Inner({ config }: { config: CaseConfig }) {
               <tbody>
                 {visible.length === 0 && (
                   <tr>
-                    <td colSpan={tableFields.length + (config.approval ? 4 : 3)} className="px-4 py-12 text-center text-muted-foreground">
+                    <td colSpan={tableFields.length + (config.approval ? 4 : 3) + (config.kind === "chargebacks" ? 2 : 0)} className="px-4 py-12 text-center text-muted-foreground">
                       Ainda não há {config.item}s {statusFilter === "all" ? "neste período" : "com este filtro"}.{" "}
                       <button onClick={() => setEditing("new")} className="text-primary hover:underline">Adicionar</button>
                     </td>
@@ -379,10 +402,20 @@ function Inner({ config }: { config: CaseConfig }) {
                         const overdue = (f.key === config.deadlineField && st.open && typeof v === "string" && v && v < today) || (f.key === "threat" && v === "Sim");
                         return (
                           <td key={f.key} className={cn("px-4 py-2.5", isNum(f.type) && "text-right tabular-nums", overdue && "text-red-400")}>
-                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : f.type === "money" ? fmtCur(Number(v), curOf(config, r)) : f.type === "percent" ? fmtPercent(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
+                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : f.key === config.deadlineField && st.open && typeof v === "string" ? <DueCell due={v} today={today} /> : f.type === "money" ? fmtCur(Number(v), curOf(config, r)) : f.type === "percent" ? fmtPercent(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
                           </td>
                         );
                       })}
+                      {config.kind === "chargebacks" && (() => {
+                        const ev = evidenceProgress(r);
+                        const step = nextStep(r, today);
+                        return (
+                          <>
+                            <td className="px-4 py-2.5 whitespace-nowrap tabular-nums"><span className={ev.done === ev.total ? "text-emerald-400" : "text-muted-foreground"}>{ev.done}/{ev.total}</span></td>
+                            <td title={step?.text} className={cn("whitespace-nowrap px-4 py-2.5 text-xs font-medium", step ? stepText[step.tone] : "text-muted-foreground/50")}>{step ? step.short : "—"}</td>
+                          </>
+                        );
+                      })()}
                       <td className="px-4 py-2.5 text-right font-medium tabular-nums">{fmtCur(r.amount, curOf(config, r))}</td>
                       {config.approval && <td className="px-4 py-2.5"><ApprovalBadge config={config} record={r} /></td>}
                       <td className="px-4 py-2.5">
@@ -745,6 +778,12 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
             {config.amountLabel ?? "Valor"}: <span className="font-medium text-foreground">{fmtCur(record.amount, cur)}</span>
             {record.createdBy ? <> · registado por <span className="text-foreground">{String(record.createdBy)}</span></> : null}
           </p>
+          {config.kind === "chargebacks" && (() => {
+            const step = nextStep(record, todayInLisbon());
+            return step ? (
+              <p className={cn("mt-3 rounded-lg px-3 py-2 text-sm", toneClass[step.tone])}><span className="font-semibold">Próximo passo:</span> {step.text}</p>
+            ) : null;
+          })()}
         </div>
         <div className="flex items-center gap-2">
           {outcomeOf(config, record) && (
@@ -1046,5 +1085,18 @@ function OffersView({ offers, orderValue, cur }: { offers: Offer[]; orderValue: 
         })}
       </tbody>
     </table>
+  );
+}
+
+const stepText: Record<Tone, string> = { neutral: "text-sky-300", warning: "text-amber-300", good: "text-emerald-400", bad: "text-red-400" };
+
+/** Prazo na lista: data e quantos dias faltam (a vermelho se passou, a amarelo nos últimos 3 dias). */
+function DueCell({ due, today }: { due: string; today: string }) {
+  const left = Math.round((new Date(`${due}T12:00:00Z`).getTime() - new Date(`${today}T12:00:00Z`).getTime()) / 86400000);
+  const label = left < 0 ? `passou há ${-left} d` : left === 0 ? "hoje" : `faltam ${left} d`;
+  return (
+    <span className="whitespace-nowrap">
+      {dayShort(due)} <span className={cn("ml-1 rounded px-1.5 py-0.5 text-xs", left < 0 ? "bg-red-500/15 text-red-400" : left <= 3 ? "bg-amber-500/15 text-amber-300" : "bg-muted text-muted-foreground")}>{label}</span>
+    </span>
   );
 }
