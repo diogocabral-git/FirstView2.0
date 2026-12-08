@@ -7,7 +7,7 @@ const PROFIT_SHEET = "/profit-sheet";
  * Quem está a pedir e o que pode fazer com a ligação Shopify desta loja.
  * Dono e administrador ligam/desligam; quem tem acesso à Profit Sheet e à loja pode sincronizar.
  */
-export async function shopifyAccess(storeId: string | null) {
+export async function shopifyAccess(storeId: string | null, page: string = PROFIT_SHEET) {
   if (!storeId || !/^[\w-]{1,64}$/.test(storeId) || storeId === "all") {
     return { error: NextResponse.json({ error: "Loja inválida." }, { status: 400 }) } as const;
   }
@@ -24,7 +24,7 @@ export async function shopifyAccess(storeId: string | null) {
 
   const stores = member.stores as string[] | null;
   const allowed = (member.allowed as string[] | null) ?? [];
-  const ok = member.active && (member.admin || allowed.includes(PROFIT_SHEET)) && (stores === null || stores.includes(storeId));
+  const ok = member.active && (member.admin || allowed.includes(page)) && (stores === null || stores.includes(storeId));
   if (!ok) return { error: NextResponse.json({ error: "Não tens acesso a esta loja." }, { status: 403 }) } as const;
   return { db, ownerId: member.owner_id as string, storeId, canManage: !!member.admin } as const;
 }

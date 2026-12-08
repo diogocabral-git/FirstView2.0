@@ -236,6 +236,7 @@ function Inner({ config }: { config: CaseConfig }) {
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {config.kind === "chargebacks" && <ShopifySyncButton config={config} setRecords={setRecords} addLog={addLog} />}
+          {config.kind === "chargebacks" && <ShopifySyncButton source="whop" config={config} setRecords={setRecords} addLog={addLog} />}
           <PeriodSelect value={period} today={today} onChange={setPeriod} allowFuture />
           <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
             <Plus className="size-4" /> {config.newLabel}

@@ -137,7 +137,7 @@ export type CaseLogEntry = { at: string; by: string | null; text: string; kind: 
 export type CaseLog = Record<string, CaseLogEntry[]>;
 export const logKey = (config: CaseConfig) => `${config.storageKey}.log`;
 
-const platforms = ["Shopify Payments", "PayPal", "Stripe", "Klarna", "Outro"];
+const platforms = ["Shopify Payments", "PayPal", "Whop", "Stripe", "Klarna", "Outro"];
 export const CURRENCIES = ["GBP", "EUR", "USD"];
 const CUSTOMER = "Cliente e encomenda";
 const REQUEST = "Pedido";
