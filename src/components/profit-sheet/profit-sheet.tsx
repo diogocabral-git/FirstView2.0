@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FileSpreadsheet, Share2, StickyNote } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FileSpreadsheet, Share2, ShoppingBag, StickyNote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   computeDay, cvrOf, daysInMonth, isoDate, defaultFeeSettings, feesFor, FEES_KEY, isIncomplete, isTracked, blankMonth, monthStorageKey, sumDays, averageDays,
@@ -14,6 +14,8 @@ import { ProfitStores } from "./profit-stores";
 import { addDays, todayInLisbon } from "@/lib/dates";
 import { FeesDialog } from "./fees-dialog";
 import { ProfitImport } from "./profit-import";
+import { ShopifyLink } from "./shopify-link";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import { getDays } from "@/lib/data";
 import { decodeShare, encodeShare, type SharePayload } from "./share";
@@ -163,6 +165,9 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(new Set());
   const [showFees, setShowFees] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  // Volta da autorização na Shopify (?shopify=…): abre logo o painel.
+  const [shopifyResult] = useState(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("shopify")));
+  const [showShopify, setShowShopify] = useState(!!shopifyResult);
   const [openNote, setOpenNote] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -316,6 +321,11 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
             )}
           </div>
           <div className="flex items-center gap-1">
+            {!readOnly && isSupabaseConfigured && (
+              <button onClick={() => setShowShopify((v) => !v)} className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 font-medium hover:bg-muted">
+                <ShoppingBag className="size-4" /> Shopify
+              </button>
+            )}
             {!readOnly && (
               <button onClick={() => setShowImport((v) => !v)} className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 font-medium hover:bg-muted">
                 <FileSpreadsheet className="size-4" /> Importar sheet
@@ -331,6 +341,18 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
             <button aria-label="Ver colunas à direita" onClick={() => scrollTable(1)} className="rounded-lg p-2 text-primary hover:bg-muted"><ArrowRight className="size-4" /></button>
           </div>
         </div>
+
+        {showShopify && !readOnly && (
+          <ShopifyLink
+            storeId={activeStore}
+            storeName={storeName}
+            from={span.from}
+            to={span.to}
+            returned={shopifyResult}
+            onClose={() => setShowShopify(false)}
+            onSynced={() => setFilter("all")}
+          />
+        )}
 
         {showImport && !readOnly && (
           <ProfitImport

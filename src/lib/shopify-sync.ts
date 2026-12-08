@@ -1,0 +1,340 @@
+// Ligação SÓ DE LEITURA à Shopify (só no servidor).
+// Lê, por dia: receita bruta, descontos, reembolsos, encomendas e sessões, e grava-os na Profit Sheet.
+// Nunca altera nada na loja: só faz pedidos de leitura (queries), nunca mutations.
+
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+const API_VERSION = "2026-10";
+
+export type ShopifyLinkRow = {
+  owner_id: string;
+  store_id: string;
+  shop_domain: string;
+  client_id: string | null;
+  secret_enc: string;
+  token_enc: string | null;
+  token_expires_at: string | null;
+  currency: string | null;
+  timezone: string | null;
+  last_synced_at: string | null;
+  last_error: string | null;
+  auth_mode?: "credentials" | "oauth" | "token";
+  pending?: boolean;
+};
+
+export const SCOPES = "read_orders,read_reports";
+
+/** Valores da Shopify de um dia (só os campos que a ligação preenche). */
+export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null };
+
+// ---------- encriptação das credenciais ----------
+
+function key() {
+  const base = process.env.SHOPIFY_TOKEN_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!base) throw new Error("Falta configurar o servidor (SUPABASE_SERVICE_ROLE_KEY).");
+  return createHash("sha256").update(`bcbase-shopify:${base}`).digest();
+}
+
+export function encrypt(text: string) {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key(), iv);
+  const enc = Buffer.concat([c.update(text, "utf8"), c.final()]);
+  return [iv, c.getAuthTag(), enc].map((b) => b.toString("base64")).join(".");
+}
+
+/** Assinatura HMAC (para o "state" da autorização por link). */
+export function sign(text: string) {
+  return createHmac("sha256", key()).update(text).digest("base64url");
+}
+
+export function decrypt(payload: string) {
+  const [iv, tag, enc] = payload.split(".").map((p) => Buffer.from(p, "base64"));
+  const d = createDecipheriv("aes-256-gcm", key(), iv);
+  d.setAuthTag(tag);
+  return Buffer.concat([d.update(enc), d.final()]).toString("utf8");
+}
+
+// ---------- domínio da loja ----------
+
+/** Aceita "loja", "loja.myshopify.com" ou o link do admin (admin.shopify.com/store/loja). */
+export function normalizeShop(raw: string): string | null {
+  const v = raw.trim().toLowerCase().replace(/^https?:\/\//, "");
+  const admin = v.match(/^admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]*)/);
+  const handle = admin ? admin[1] : v.split("/")[0].replace(/\.myshopify\.com$/, "");
+  return /^[a-z0-9][a-z0-9-]{0,60}$/.test(handle) ? `${handle}.myshopify.com` : null;
+}
+
+// ---------- acesso à API ----------
+
+export class ShopifyError extends Error {
+  constructor(message: string, readonly code?: "not_permitted") {
+    super(message);
+  }
+}
+
+/** Token para a API: o token antigo (shpat_…) ou um token de 24 h pedido com as credenciais da app. */
+async function accessToken(link: ShopifyLinkRow, db: SupabaseClient): Promise<string> {
+  if (link.pending) throw new ShopifyError("Falta autorizar a app na Shopify (botão \"Autorizar na Shopify\").");
+  const secret = decrypt(link.secret_enc);
+  if (!link.client_id) return secret;
+  // Autorização por link: o token da Shopify não expira.
+  if (link.auth_mode === "oauth") {
+    if (!link.token_enc) throw new ShopifyError("Falta autorizar a app na Shopify.");
+    return decrypt(link.token_enc);
+  }
+  if (link.token_enc && link.token_expires_at && new Date(link.token_expires_at).getTime() > Date.now() + 5 * 60_000) {
+    return decrypt(link.token_enc);
+  }
+  const res = await fetch(`https://${link.shop_domain}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: link.client_id, client_secret: secret }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
+  if (!res.ok || !body.access_token) {
+    const why = body.error_description || body.error || `erro ${res.status}`;
+    if (/shop_not_permitted|cannot be performed on this shop/i.test(`${body.error ?? ""} ${why}`)) throw new ShopifyError("A loja não está na mesma organização da app: é preciso autorizar por link.", "not_permitted");
+    if (res.status === 401 || /invalid_client/i.test(why)) throw new ShopifyError("Client ID ou Client secret errados.");
+    throw new ShopifyError(`A Shopify recusou o acesso (${why}). Confirma que a app está instalada na loja.`);
+  }
+  const expires = new Date(Date.now() + (body.expires_in ?? 86_399) * 1000).toISOString();
+  await db.from("shopify_links").update({ token_enc: encrypt(body.access_token), token_expires_at: expires })
+    .eq("owner_id", link.owner_id).eq("store_id", link.store_id);
+  return body.access_token;
+}
+
+type Gql = <T>(query: string, variables?: Record<string, unknown>) => Promise<T>;
+
+function client(shop: string, token: string): Gql {
+  return async <T,>(query: string, variables?: Record<string, unknown>) => {
+    // Segurança: esta ligação só lê. Qualquer mutation é recusada antes de sair do servidor.
+    if (/^\s*mutation\b/i.test(query)) throw new Error("Só são permitidas leituras.");
+    const res = await fetch(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (res.status === 401) throw new ShopifyError("O token da Shopify já não é válido. Volta a ligar a loja.");
+    if (res.status === 402 || res.status === 423) throw new ShopifyError("A loja Shopify está bloqueada ou sem plano ativo.");
+    if (res.status === 404) throw new ShopifyError("Loja não encontrada. Confirma o endereço .myshopify.com.");
+    const body = (await res.json().catch(() => null)) as { data?: T; errors?: { message: string; extensions?: { code?: string } }[] } | null;
+    if (!res.ok || !body) throw new ShopifyError(`A Shopify respondeu com erro ${res.status}.`);
+    if (body.errors?.length && !body.data) {
+      const msg = body.errors.map((e) => e.message).join("; ");
+      if (body.errors.some((e) => e.extensions?.code === "ACCESS_DENIED") || /access denied|required access/i.test(msg)) {
+        throw new ShopifyError(`Falta uma permissão na app da Shopify: ${msg}`);
+      }
+      throw new ShopifyError(msg);
+    }
+    return body.data as T;
+  };
+}
+
+// ---------- leitura dos dados ----------
+
+type QlResult = { shopifyqlQuery: { tableData: { columns: { name: string }[]; rows: Record<string, string | number | null>[] } | null; parseErrors: string[] } };
+
+async function shopifyQl(gql: Gql, ql: string) {
+  const data = await gql<QlResult>(`query($q: String!) { shopifyqlQuery(query: $q) { tableData { columns { name } rows } parseErrors } }`, { q: ql });
+  const r = data.shopifyqlQuery;
+  if (r.parseErrors?.length || !r.tableData) throw new ShopifyError(r.parseErrors?.join("; ") || "Relatório vazio.");
+  return r.tableData.rows;
+}
+
+const num = (v: unknown) => {
+  const n = typeof v === "number" ? v : Number(String(v ?? "").replace(/[^0-9.-]/g, ""));
+  return Number.isFinite(n) ? n : 0;
+};
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const dayOf = (row: Record<string, unknown>) => String(row.day ?? "").slice(0, 10);
+
+/** Vendas pelos relatórios da Shopify (os mesmos números do Analytics): precisa de read_reports. */
+async function salesFromReports(gql: Gql, from: string, to: string) {
+  const out = new Map<string, Omit<ShopifyDay, "sessions">>();
+  let rows: Record<string, unknown>[];
+  try {
+    rows = await shopifyQl(gql, `FROM sales SHOW gross_sales, discounts, returns, orders TIMESERIES day SINCE ${from} UNTIL ${to} ORDER BY day ASC`);
+  } catch (e) {
+    if (!(e instanceof ShopifyError) || !/orders/i.test(e.message)) throw e;
+    // Versões em que "orders" não está nas vendas: contar à parte.
+    rows = await shopifyQl(gql, `FROM sales SHOW gross_sales, discounts, returns TIMESERIES day SINCE ${from} UNTIL ${to} ORDER BY day ASC`);
+    const counts = await shopifyQl(gql, `FROM orders SHOW orders TIMESERIES day SINCE ${from} UNTIL ${to} ORDER BY day ASC`).catch(() => []);
+    const byDay = new Map(counts.map((c) => [dayOf(c), num(c.orders)]));
+    rows = rows.map((r) => ({ ...r, orders: byDay.get(dayOf(r)) ?? 0 }));
+  }
+  for (const r of rows) {
+    const date = dayOf(r);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    out.set(date, {
+      date,
+      gross: round2(num(r.gross_sales)),
+      discounts: round2(Math.abs(num(r.discounts))),
+      reversals: round2(Math.abs(num(r.returns))),
+      orders: Math.round(num(r.orders)),
+    });
+  }
+  return out;
+}
+
+/** Plano B sem relatórios: soma as encomendas (read_orders). Reembolsos ficam no dia da encomenda. */
+async function salesFromOrders(gql: Gql, from: string, to: string, timezone: string) {
+  const out = new Map<string, Omit<ShopifyDay, "sessions">>();
+  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+  type Page = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: {
+    createdAt: string; test: boolean; cancelledAt: string | null;
+    subtotalPriceSet: { shopMoney: { amount: string } } | null;
+    totalDiscountsSet: { shopMoney: { amount: string } } | null;
+    totalRefundedSet: { shopMoney: { amount: string } } | null;
+  }[] } };
+  let after: string | null = null;
+  for (let page = 0; page < 200; page++) {
+    const data: Page = await gql<Page>(`query($q: String!, $after: String) {
+      orders(first: 250, after: $after, query: $q, sortKey: CREATED_AT) {
+        pageInfo { hasNextPage endCursor }
+        nodes { createdAt test cancelledAt
+          subtotalPriceSet { shopMoney { amount } }
+          totalDiscountsSet { shopMoney { amount } }
+          totalRefundedSet { shopMoney { amount } } }
+      } }`, { q: `created_at:>=${from} created_at:<=${to}T23:59:59`, after });
+    for (const o of data.orders.nodes) {
+      if (o.test) continue;
+      const date = fmt.format(new Date(o.createdAt));
+      if (date < from || date > to) continue;
+      const d = out.get(date) ?? { date, gross: 0, discounts: 0, reversals: 0, orders: 0 };
+      const disc = num(o.totalDiscountsSet?.shopMoney.amount);
+      d.gross = round2(d.gross + num(o.subtotalPriceSet?.shopMoney.amount) + disc);
+      d.discounts = round2(d.discounts + disc);
+      d.reversals = round2(d.reversals + num(o.totalRefundedSet?.shopMoney.amount));
+      d.orders += 1;
+      out.set(date, d);
+    }
+    if (!data.orders.pageInfo.hasNextPage) break;
+    after = data.orders.pageInfo.endCursor;
+  }
+  return out;
+}
+
+async function sessionsFromReports(gql: Gql, from: string, to: string) {
+  const rows = await shopifyQl(gql, `FROM sessions SHOW sessions TIMESERIES day SINCE ${from} UNTIL ${to} ORDER BY day ASC`);
+  return new Map(rows.map((r) => [dayOf(r), Math.round(num(r.sessions))]));
+}
+
+function eachDay(from: string, to: string) {
+  const out: string[] = [];
+  for (let t = Date.parse(`${from}T12:00:00Z`); t <= Date.parse(`${to}T12:00:00Z`); t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+export type FetchResult = { days: ShopifyDay[]; source: "reports" | "orders"; sessions: boolean; currency: string | null; timezone: string };
+
+/** Vai buscar os dias [from, to] (datas no fuso da loja). Só leitura. */
+export async function fetchShopifyDays(link: ShopifyLinkRow, db: SupabaseClient, from: string, to: string): Promise<FetchResult> {
+  const gql = client(link.shop_domain, await accessToken(link, db));
+  const shop = await gql<{ shop: { ianaTimezone: string; currencyCode: string } }>(`{ shop { ianaTimezone currencyCode } }`);
+  const timezone = shop.shop.ianaTimezone || "UTC";
+
+  let source: FetchResult["source"] = "reports";
+  let sales: Map<string, Omit<ShopifyDay, "sessions">>;
+  try {
+    sales = await salesFromReports(gql, from, to);
+  } catch (e) {
+    if (!(e instanceof ShopifyError)) throw e;
+    source = "orders";
+    sales = await salesFromOrders(gql, from, to, timezone);
+  }
+  const sessions = await sessionsFromReports(gql, from, to).catch(() => null);
+
+  const days = eachDay(from, to).map((date) => ({
+    ...(sales.get(date) ?? { date, gross: 0, discounts: 0, reversals: 0, orders: 0 }),
+    sessions: sessions ? (sessions.get(date) ?? 0) : null,
+  }));
+  return { days, source, sessions: sessions !== null, currency: shop.shop.currencyCode ?? null, timezone };
+}
+
+/** Testa a ligação (sem gravar nada na Profit Sheet). */
+export async function testShopify(link: ShopifyLinkRow, db: SupabaseClient) {
+  const gql = client(link.shop_domain, await accessToken(link, db));
+  const data = await gql<{ shop: { name: string; ianaTimezone: string; currencyCode: string } }>(`{ shop { name ianaTimezone currencyCode } }`);
+  return data.shop;
+}
+
+// ---------- gravar na Profit Sheet ----------
+
+const monthKey = (storeId: string, ym: string) => (storeId === "main" ? `fv.v2.ps.${ym}` : `fv.v2.s.${storeId}.ps.${ym}`);
+
+function blankMonth(ym: string) {
+  const [y, m] = ym.split("-").map(Number);
+  const len = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return Array.from({ length: len }, (_, i) => ({
+    date: `${ym}-${String(i + 1).padStart(2, "0")}`,
+    gross: null, discounts: null, reversals: null, orders: null, aov: null, cogs: null,
+    adsMeta: null, adsGoogle: null, txFee: null, sessions: null, atc: null, checkout: null, cvr: null, note: "",
+  }));
+}
+
+/** Valores de um dia a gravar (só os campos indicados mudam). */
+export type DayPatch = { date: string } & Partial<Record<"gross" | "discounts" | "reversals" | "orders" | "aov" | "sessions", number>>;
+
+/** Preenche só os campos indicados; COGS, anúncios, notas, etc. ficam como estão. */
+export async function writeDays(db: SupabaseClient, ownerId: string, storeId: string, days: DayPatch[]) {
+  const byMonth = new Map<string, DayPatch[]>();
+  for (const d of days) {
+    const ym = d.date.slice(0, 7);
+    byMonth.set(ym, [...(byMonth.get(ym) ?? []), d]);
+  }
+  const keys = [...byMonth.keys()].map((ym) => monthKey(storeId, ym));
+  const { data, error } = await db.from("user_data").select("key, value").eq("user_id", ownerId).in("key", keys);
+  if (error) throw new Error(error.message);
+  const current = new Map((data ?? []).map((r) => [r.key as string, r.value as Record<string, unknown>[]]));
+
+  const rows = [...byMonth].map(([ym, list]) => {
+    const k = monthKey(storeId, ym);
+    const base = Array.isArray(current.get(k)) ? current.get(k)! : blankMonth(ym);
+    const patch = new Map(list.map((d) => [d.date, d]));
+    const value = base.map((day) => {
+      const p = patch.get(String(day.date));
+      return p ? { ...day, ...p } : day;
+    });
+    return { user_id: ownerId, key: k, value, updated_at: new Date().toISOString() };
+  });
+  if (rows.length) {
+    const { error: upErr } = await db.from("user_data").upsert(rows, { onConflict: "user_id,key" });
+    if (upErr) throw new Error(upErr.message);
+  }
+  return rows.length;
+}
+
+/** AOV como a Shopify: (bruta − descontos) ÷ encomendas. */
+export const aovOf = (gross: number, discounts: number, orders: number) => (orders > 0 ? Math.round(((gross - discounts) / orders) * 100) / 100 : undefined);
+
+export const toPatch = (d: ShopifyDay): DayPatch => {
+  const aov = aovOf(d.gross, d.discounts, d.orders);
+  return {
+    date: d.date, gross: d.gross, discounts: d.discounts, reversals: d.reversals, orders: d.orders,
+    ...(aov !== undefined ? { aov } : {}), ...(d.sessions !== null ? { sessions: d.sessions } : {}),
+  };
+};
+
+/** Busca + grava + regista o resultado na ligação. */
+export async function syncLink(db: SupabaseClient, link: ShopifyLinkRow, from: string, to: string) {
+  const save = (patch: Record<string, unknown>) =>
+    db.from("shopify_links").update(patch).eq("owner_id", link.owner_id).eq("store_id", link.store_id);
+  try {
+    const result = await fetchShopifyDays(link, db, from, to);
+    await writeDays(db, link.owner_id, link.store_id, result.days.map(toPatch));
+    await save({ last_synced_at: new Date().toISOString(), last_error: null, currency: result.currency, timezone: result.timezone });
+    return result;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await save({ last_error: msg.slice(0, 500) });
+    throw e;
+  }
+}
+
+/** Hoje no fuso da loja (YYYY-MM-DD). */
+export function todayIn(timezone: string | null) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone || "Europe/Lisbon", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}

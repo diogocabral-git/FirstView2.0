@@ -1,0 +1,32 @@
+import { NextResponse } from "next/server";
+import { shopifyAccess } from "@/lib/shopify-auth";
+import { syncLink, todayIn, type ShopifyLinkRow } from "@/lib/shopify-sync";
+
+// "Sincronizar agora": lê os dias pedidos na Shopify (só leitura) e grava-os na Profit Sheet.
+
+export const maxDuration = 60;
+
+const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+export async function POST(request: Request) {
+  const body = (await request.json().catch(() => ({}))) as { store?: string; from?: string; to?: string };
+  const a = await shopifyAccess(body.store ?? null);
+  if ("error" in a) return a.error;
+  const { data: link } = await a.db.from("shopify_links").select("*").eq("owner_id", a.ownerId).eq("store_id", a.storeId).maybeSingle();
+  if (!link) return NextResponse.json({ error: "Esta loja ainda não está ligada à Shopify." }, { status: 404 });
+
+  const today = todayIn((link as ShopifyLinkRow).timezone);
+  let to = isDate(body.to) && body.to < today ? body.to : today;
+  let from = isDate(body.from) ? body.from : to.slice(0, 8) + "01";
+  if (from > to) [from, to] = [to, from];
+  // No máximo ~1 ano por pedido.
+  const min = new Date(Date.parse(`${to}T12:00:00Z`) - 366 * 86_400_000).toISOString().slice(0, 10);
+  if (from < min) from = min;
+
+  try {
+    const r = await syncLink(a.db, link as ShopifyLinkRow, from, to);
+    return NextResponse.json({ from, to, source: r.source, sessions: r.sessions, days: r.days });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "A sincronização falhou." }, { status: 502 });
+  }
+}
