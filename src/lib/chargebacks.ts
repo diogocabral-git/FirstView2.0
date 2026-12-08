@@ -348,6 +348,9 @@ export function evidenceProgress(r: CaseRecord) {
 
 /** Formato devolvido por /api/shopify/disputes (ver src/lib/shopify-disputes.ts). */
 export type SyncedDispute = {
+  /** Origem: Shopify Payments (por omissão) ou Whop. Os estados e motivos vêm já no formato do Shopify. */
+  source?: "shopify" | "whop";
+  buyer?: { name: string | null; email: string | null; paymentMethod: string | null } | null;
   id: string; status: string; type: string; amount: number; currency: string; reason: string; networkReasonCode: string | null;
   initiatedAt: string; evidenceDueBy: string | null; evidenceSentOn: string | null; finalizedOn: string | null;
   order: { name: string; createdAt: string | null; total: number | null; customer: string | null; email: string | null; products: string[]; tracking: { number: string | null; company: string | null } | null; fulfilledAt: string | null; deliveredAt: string | null; adminUrl: string | null } | null;
@@ -392,22 +395,29 @@ export function mergeShopifyDisputes(records: CaseRecord[], disputes: SyncedDisp
   let updated = 0;
   const used = new Set<string>();
   for (const d of disputes) {
-    let rec = out.find((r) => r.shopifyId === d.id);
-    if (!rec && d.order) {
+    const whop = d.source === "whop";
+    const src = whop ? { idKey: "whopId", statusKey: "whopStatus", platform: "Whop", prefix: "whp", name: "Whop" } : { idKey: "shopifyId", statusKey: "shopifyStatus", platform: "Shopify Payments", prefix: "shp", name: "Shopify" };
+    let rec = out.find((r) => r[src.idKey] === d.id);
+    if (!rec && whop && d.buyer?.email) {
+      // Primeira sincronização do Whop: liga a um caso com o mesmo email e valor (o Whop não tem n.º de encomenda).
+      const email = d.buyer.email.toLowerCase();
+      rec = out.find((r) => !r.whopId && !used.has(r.id) && String(r.email ?? "").toLowerCase() === email && (!r.disputedAmount || Math.abs(Number(r.disputedAmount) - d.amount) < 0.01));
+    }
+    if (!rec && d.order?.name) {
       // Primeira sincronização: liga a um caso criado à mão com a mesma encomenda (e ainda sem id do Shopify).
       const want = normOrder(d.order.name);
       rec = out.find((r) => !r.shopifyId && !used.has(r.id) && normOrder(r.order) === want && (!r.disputedAmount || Math.abs(Number(r.disputedAmount) - d.amount) < 0.01));
     }
     const status = mapStatus(d.status, rec ? String(rec.status) : undefined);
     const fromShopify: Record<string, string | number | null> = {
-      shopifyId: d.id,
-      shopifyStatus: d.status,
+      [src.idKey]: d.id,
+      [src.statusKey]: d.status,
       status,
       disputedAmount: d.amount,
       currency: d.currency,
       dueDate: day(d.evidenceDueBy),
       type: d.type === "INQUIRY" ? "Pedido de informação" : "Chargeback",
-      platform: "Shopify Payments",
+      platform: src.platform,
       networkReasonCode: d.networkReasonCode,
       evidenceSentOn: day(d.evidenceSentOn),
       finalizedOn: day(d.finalizedOn),
@@ -415,10 +425,11 @@ export function mergeShopifyDisputes(records: CaseRecord[], disputes: SyncedDisp
     };
     // Só preenchem campos vazios (não estragam o que a equipa escreveu).
     const fillEmpty: Record<string, string | number | null> = {
-      order: d.order ? (d.order.name.startsWith("#") ? d.order.name : `#${d.order.name}`) : null,
+      order: d.order?.name ? (d.order.name.startsWith("#") ? d.order.name : `#${d.order.name}`) : null,
       reason: SHOPIFY_REASON[d.reason] ?? "Outro",
-      customer: d.order?.customer ?? null,
-      email: d.order?.email ?? null,
+      customer: d.order?.customer ?? d.buyer?.name ?? null,
+      email: d.order?.email ?? d.buyer?.email ?? null,
+      paymentMethod: d.buyer?.paymentMethod ?? null,
       product: d.order?.products.join(", ") || null,
       orderValue: d.order?.total ?? null,
       orderDate: day(d.order?.createdAt),
@@ -428,13 +439,13 @@ export function mergeShopifyDisputes(records: CaseRecord[], disputes: SyncedDisp
       carrier: d.order?.tracking?.company ?? null,
     };
     if (!rec) {
-      const id = `shp${d.id}`;
-      const created: CaseRecord = { id, date: day(d.initiatedAt) ?? "", amount: d.amount, status, createdBy: "Shopify" };
+      const id = `${src.prefix}${d.id}`;
+      const created: CaseRecord = { id, date: day(d.initiatedAt) ?? "", amount: d.amount, status, createdBy: src.name };
       for (const [k, v] of Object.entries({ ...fillEmpty, ...fromShopify })) if (v !== null && v !== "") created[k] = v;
       out.push(created);
       used.add(id);
       added++;
-      log.push({ id, text: `Importado do Shopify (${labelOf(status)})` });
+      log.push({ id, text: `Importado do ${src.name} (${labelOf(status)})` });
       continue;
     }
     used.add(rec.id);
@@ -446,7 +457,7 @@ export function mergeShopifyDisputes(records: CaseRecord[], disputes: SyncedDisp
     const changed = Object.keys(rec).some((k) => rec![k] !== before[k]);
     if (changed) {
       updated++;
-      if (before.status !== rec.status) log.push({ id: rec.id, text: `Shopify: ${labelOf(String(before.status))} → ${labelOf(String(rec.status))}` });
+      if (before.status !== rec.status) log.push({ id: rec.id, text: `${src.name}: ${labelOf(String(before.status))} → ${labelOf(String(rec.status))}` });
     }
   }
   return { records: out, added, updated, log };

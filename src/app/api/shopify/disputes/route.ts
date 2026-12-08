@@ -8,7 +8,7 @@ import { fetchDisputes } from "@/lib/shopify-disputes";
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
-  const a = await shopifyAccess(new URL(request.url).searchParams.get("store"));
+  const a = await shopifyAccess(new URL(request.url).searchParams.get("store"), "/chargebacks");
   if ("error" in a) return a.error;
   const { data: link } = await a.db.from("shopify_links").select("*").eq("owner_id", a.ownerId).eq("store_id", a.storeId).maybeSingle();
   if (!link) return NextResponse.json({ error: "Esta loja ainda não está ligada à Shopify (liga-a na Profit Sheet)." }, { status: 404 });
