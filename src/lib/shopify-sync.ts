@@ -28,7 +28,7 @@ export type ShopifyLinkRow = {
 export const SCOPES = "read_orders,read_reports";
 
 /** Valores da Shopify de um dia (só os campos que a ligação preenche). */
-export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; cogs?: number | null };
+export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; atc?: number | null; cogs?: number | null };
 
 // ---------- encriptação das credenciais ----------
 
@@ -212,16 +212,42 @@ async function salesFromReports(gql: Gql, from: string, to: string) {
     const byDay = new Map(counts.map((c) => [dayOf(c), num(c.orders)]));
     rows = rows.map((r) => ({ ...r, orders: byDay.get(dayOf(r)) ?? 0 }));
   }
+  const edits = await editsOfOldOrders(gql, from, to);
   for (const r of rows) {
     const date = dayOf(r);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const e = edits.get(date) ?? { gross: 0, reversals: 0 };
     out.set(date, {
       date,
-      gross: round2(num(r.gross_sales)),
+      gross: round2(Math.max(0, num(r.gross_sales) - e.gross)),
       discounts: round2(Math.abs(num(r.discounts))),
-      reversals: round2(Math.abs(num(r.returns))),
+      reversals: round2(Math.max(0, Math.abs(num(r.returns)) - e.reversals)),
       orders: Math.round(num(r.orders)),
     });
+  }
+  return out;
+}
+
+/** Edições de encomendas de dias anteriores (ex.: trocar um produto): a Shopify regista no dia da edição
+ * a venda nova como receita bruta e a antiga como devolução. Isso incha as duas colunas sem ser venda real,
+ * por isso fica só a diferença. A receita líquida não muda. */
+async function editsOfOldOrders(gql: Gql, from: string, to: string) {
+  const out = new Map<string, { gross: number; reversals: number }>();
+  const rows = await shopifyQl(gql, `FROM sales SHOW gross_sales, returns, orders GROUP BY day, order_name HAVING orders = 0 AND gross_sales > 0 SINCE ${from} UNTIL ${to} ORDER BY day ASC LIMIT 10000`).catch((e) => {
+    console.error("shopify edits", e instanceof Error ? e.message : e);
+    return [];
+  });
+  for (const r of rows) {
+    const date = dayOf(r);
+    const g = num(r.gross_sales);
+    const ret = Math.abs(num(r.returns));
+    if (g <= 0 || ret <= 0) continue; // só pares venda + devolução no mesmo dia
+    // Retira o par e deixa só a diferença (na receita bruta ou nos reembolsos).
+    const pair = Math.min(g, ret);
+    const d = out.get(date) ?? { gross: 0, reversals: 0 };
+    d.gross += pair;
+    d.reversals += pair;
+    out.set(date, d);
   }
   return out;
 }
@@ -264,9 +290,19 @@ async function salesFromOrders(gql: Gql, from: string, to: string, timezone: str
   return out;
 }
 
+/** Sessões e ATC (% de sessões que adicionaram ao carrinho) de cada dia. */
 async function sessionsFromReports(gql: Gql, from: string, to: string) {
-  const rows = await shopifyQl(gql, `FROM sessions SHOW sessions TIMESERIES day SINCE ${from} UNTIL ${to} ORDER BY day ASC`);
-  return new Map(rows.map((r) => [dayOf(r), Math.round(num(r.sessions))]));
+  const range = `TIMESERIES day SINCE ${from} UNTIL ${to} ORDER BY day ASC`;
+  let withCart = true;
+  const rows = await shopifyQl(gql, `FROM sessions SHOW sessions, sessions_with_cart_additions ${range}`).catch(() => {
+    withCart = false;
+    return shopifyQl(gql, `FROM sessions SHOW sessions ${range}`);
+  });
+  return new Map(rows.map((r) => {
+    const sessions = Math.round(num(r.sessions));
+    const atc = withCart && sessions > 0 ? round2((num(r.sessions_with_cart_additions) / sessions) * 100) : null;
+    return [dayOf(r), { sessions, atc }] as const;
+  }));
 }
 
 function eachDay(from: string, to: string) {
@@ -403,7 +439,8 @@ export async function fetchShopifyDays(link: ShopifyLinkRow, db: SupabaseClient,
 
   const days = eachDay(from, to).map((date) => ({
     ...(sales.get(date) ?? { date, gross: 0, discounts: 0, reversals: 0, orders: 0 }),
-    sessions: sessions ? (sessions.get(date) ?? 0) : null,
+    sessions: sessions ? (sessions.get(date)?.sessions ?? 0) : null,
+    atc: sessions ? (sessions.get(date)?.atc ?? null) : null,
   }));
   // A Profit Sheet é sempre em euros: converte com o câmbio de cada dia.
   const currency = (shop.shop.currencyCode ?? "EUR").toUpperCase();
@@ -450,7 +487,7 @@ function blankMonth(ym: string) {
 }
 
 /** Valores de um dia a gravar (só os campos indicados mudam). */
-export type DayPatch = { date: string } & Partial<Record<"gross" | "discounts" | "reversals" | "orders" | "aov" | "sessions" | "cogs", number>>;
+export type DayPatch = { date: string } & Partial<Record<"gross" | "discounts" | "reversals" | "orders" | "aov" | "sessions" | "atc" | "cogs", number>>;
 
 /** Preenche só os campos indicados; COGS, anúncios, notas, etc. ficam como estão. */
 export async function writeDays(db: SupabaseClient, ownerId: string, storeId: string, days: DayPatch[]) {
@@ -489,6 +526,7 @@ export const toPatch = (d: ShopifyDay): DayPatch => {
   return {
     date: d.date, gross: d.gross, discounts: d.discounts, reversals: d.reversals, orders: d.orders,
     ...(aov !== undefined ? { aov } : {}), ...(d.sessions !== null ? { sessions: d.sessions } : {}),
+    ...(d.atc !== undefined && d.atc !== null ? { atc: d.atc } : {}),
     ...(d.cogs !== undefined && d.cogs !== null ? { cogs: d.cogs } : {}),
   };
 };

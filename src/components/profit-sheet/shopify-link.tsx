@@ -15,7 +15,7 @@ type LinkInfo = {
   pending: boolean; authorizeUrl: string | null; redirectUri: string | null;
 };
 type Status = { canManage: boolean; link: LinkInfo | null };
-type SyncedDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; cogs?: number | null };
+type SyncedDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; atc?: number | null; cogs?: number | null };
 
 const when = new Intl.DateTimeFormat("pt-PT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const dayFmt = new Intl.DateTimeFormat("pt-PT", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -34,7 +34,7 @@ function applyShopifyDays(days: SyncedDay[]) {
       const p = patch.get(d.date);
       if (!p) return d;
       const aov = p.orders > 0 ? Math.round(((p.gross - p.discounts) / p.orders) * 100) / 100 : d.aov;
-      return { ...d, gross: p.gross, discounts: p.discounts, reversals: p.reversals, orders: p.orders, aov, ...(p.sessions !== null ? { sessions: p.sessions } : {}), ...(p.cogs !== undefined && p.cogs !== null ? { cogs: p.cogs } : {}) };
+      return { ...d, gross: p.gross, discounts: p.discounts, reversals: p.reversals, orders: p.orders, aov, ...(p.sessions !== null ? { sessions: p.sessions } : {}), ...(p.atc !== undefined && p.atc !== null ? { atc: p.atc } : {}), ...(p.cogs !== undefined && p.cogs !== null ? { cogs: p.cogs } : {}) };
     }));
   }
 }
@@ -136,7 +136,7 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
         <div>
           <h3 className="font-semibold">Shopify · {storeName}</h3>
           <p className="text-sm text-muted-foreground">
-            Preenche receita bruta, descontos, reembolsos, encomendas, AOV, sessões e COGS (produtos vendidos × custos do Product Feed), sempre em euros. Anúncios e notas não mudam.
+            Preenche receita bruta, descontos, reembolsos, encomendas, AOV, sessões, ATC e COGS (produtos vendidos × custos do Product Feed), sempre em euros. Anúncios e notas não mudam.
           </p>
         </div>
         <button aria-label="Fechar" onClick={onClose} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted"><X className="size-4" /></button>
