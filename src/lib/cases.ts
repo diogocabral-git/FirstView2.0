@@ -5,7 +5,7 @@ export type Tone = "neutral" | "warning" | "good" | "bad";
 export type CaseField = {
   key: string;
   label: string;
-  type: "text" | "email" | "money" | "percent" | "date" | "select" | "url" | "textarea" | "checklist";
+  type: "text" | "email" | "money" | "percent" | "date" | "select" | "url" | "textarea" | "checklist" | "offers";
   options?: string[];
   required?: boolean;
   inTable?: boolean;
@@ -141,6 +141,8 @@ const CASE = "Caso";
 const RESOLUTION = "Resolução";
 const CHARGEBACK = "Chargeback";
 const EVIDENCE = "Provas";
+const DATES = "Datas";
+const OFFERS = "Ofertas ao cliente";
 
 export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
   refunds: {
@@ -202,7 +204,7 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     amountFrom: "disputedAmount",
     currencyField: "currency",
     paste: {
-      hint: "Abre o PDF do caso na Drive (\"Official Chargeback Reason\" e, se houver, o de encomenda/tracking), copia o texto todo (Ctrl+A, Ctrl+C), cola aqui e carrega em Preencher. Encomenda, cliente, motivo, valores, prazo, cartão e tracking ficam preenchidos; confirma o resto.",
+      hint: "Abre os PDFs do caso na Drive (Official Chargeback Reason, Order Confirmation/Details, Email History…), copia o texto de cada um (Ctrl+A, Ctrl+C) e cola tudo aqui, um a seguir ao outro. Carrega em Preencher: encomenda, cliente, motivo, valores, datas, tracking, ofertas feitas e provas reunidas ficam preenchidos; confirma o resto.",
       placeholder: "Order #GRACEWINDSOR1409\nCustomer Rita Moore\nOfficial reason Product not received\nOpened 25 November 2026\nDisputed amount £29.95 GBP\nFee £8.32 GBP\nAutomatic submission 9 December 2026, 11:00 PM\nPayment method Visa ending in 5373",
     },
     fields: [
@@ -210,6 +212,12 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
       { key: "customer", label: "Cliente", type: "text", inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
       { key: "email", label: "Email do cliente", type: "email", placeholder: "cliente@email.com", group: CUSTOMER },
       { key: "paymentMethod", label: "Método de pagamento", type: "text", placeholder: "Visa terminado em 5373", group: CUSTOMER },
+      { key: "product", label: "Produto", type: "text", placeholder: "Produto · variante", group: CUSTOMER },
+      { key: "orderValue", label: "Valor da encomenda", type: "money", placeholder: "0,00", group: CUSTOMER },
+      { key: "orderDate", label: "Data da encomenda", type: "date", group: DATES },
+      { key: "fulfilledAt", label: "Data de envio", type: "date", group: DATES },
+      { key: "deliveredAt", label: "Entregue em (tracking)", type: "date", group: DATES },
+      { key: "firstContact", label: "1.º contacto do cliente", type: "date", group: DATES },
       { key: "platform", label: "Plataforma", type: "select", options: platforms, default: "Shopify Payments", group: CHARGEBACK },
       {
         key: "reason", label: "Motivo", type: "select", required: true, inTable: true, group: CHARGEBACK,
@@ -224,13 +232,14 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
         key: "response", label: "Resposta escolhida", type: "select", group: EVIDENCE,
         options: ["Produto entregue ao cliente", "Compra autorizada pelo cliente", "Produto corresponde à descrição", "Reembolso já feito", "Sem direito a reembolso / cancelamento", "Aceitar o chargeback"],
       },
+      { key: "carrier", label: "Transportadora", type: "text", placeholder: "YunExpress, 4PX…", group: EVIDENCE },
       { key: "trackingNumber", label: "Nº de tracking", type: "text", placeholder: "4PX3003355909315CN", group: EVIDENCE },
-      { key: "deliveredAt", label: "Entregue em (tracking)", type: "date", group: EVIDENCE },
       { key: "tracking", label: "Pasta do caso na Drive", type: "url", placeholder: "Link da pasta #GRACEWINDSOR… na Drive", group: EVIDENCE },
       {
         key: "evidence", label: "Provas reunidas", type: "checklist", group: EVIDENCE,
-        options: ["Motivo oficial do chargeback", "Encomenda e pagamento", "Envio e tracking", "Emails com o cliente", "Fotos / anexos do cliente", "Autorização do pagamento / fraude"],
+        options: ["Motivo oficial do chargeback", "Encomenda e pagamento", "Envio e tracking", "Emails com o cliente", "Fotos / anexos do cliente", "Página / descrição do produto", "Política de devoluções", "Ofertas ao cliente", "Autorização do pagamento / fraude"],
       },
+      { key: "offers", label: "Ofertas feitas ao cliente", type: "offers", group: OFFERS },
       { key: "notes", label: "Notas", type: "textarea", group: EVIDENCE },
     ],
     statuses: [
