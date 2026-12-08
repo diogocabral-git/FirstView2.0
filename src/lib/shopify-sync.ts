@@ -275,7 +275,25 @@ function eachDay(from: string, to: string) {
   return out;
 }
 
-export type FetchResult = { days: ShopifyDay[]; source: "reports" | "orders"; sessions: boolean; currency: string | null; timezone: string };
+/** Câmbio para euros, por dia (taxas de referência do BCE, via frankfurter.dev).
+ * Dias sem taxa (fins de semana, feriados) usam a do último dia útil antes. */
+async function eurRates(currency: string, from: string, to: string): Promise<(date: string) => number> {
+  const start = new Date(Date.parse(`${from}T12:00:00Z`) - 10 * 86_400_000).toISOString().slice(0, 10);
+  const res = await fetch(`https://api.frankfurter.dev/v1/${start}..${to}?base=${encodeURIComponent(currency)}&symbols=EUR`, { signal: AbortSignal.timeout(15_000) });
+  const body = (await res.json().catch(() => null)) as { rates?: Record<string, { EUR?: number }> } | null;
+  const list = Object.entries(body?.rates ?? {})
+    .map(([d, r]) => [d, r.EUR] as const)
+    .filter((x): x is readonly [string, number] => typeof x[1] === "number" && x[1] > 0)
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (!res.ok || !list.length) throw new ShopifyError(`Não consegui obter o câmbio ${currency} → EUR. Nada foi gravado; tenta outra vez mais tarde.`);
+  return (date: string) => {
+    let rate = list[0][1];
+    for (const [d, r] of list) if (d <= date) rate = r;
+    return rate;
+  };
+}
+
+export type FetchResult = { days: ShopifyDay[]; source: "reports" | "orders"; sessions: boolean; currency: string | null; timezone: string; converted: string | null };
 
 /** Vai buscar os dias [from, to] (datas no fuso da loja). Só leitura. */
 export async function fetchShopifyDays(link: ShopifyLinkRow, db: SupabaseClient, from: string, to: string): Promise<FetchResult> {
@@ -298,7 +316,17 @@ export async function fetchShopifyDays(link: ShopifyLinkRow, db: SupabaseClient,
     ...(sales.get(date) ?? { date, gross: 0, discounts: 0, reversals: 0, orders: 0 }),
     sessions: sessions ? (sessions.get(date) ?? 0) : null,
   }));
-  return { days, source, sessions: sessions !== null, currency: shop.shop.currencyCode ?? null, timezone };
+  // A Profit Sheet é sempre em euros: converte com o câmbio de cada dia.
+  const currency = (shop.shop.currencyCode ?? "EUR").toUpperCase();
+  let out = days;
+  if (currency !== "EUR") {
+    const rateOn = await eurRates(currency, from, to);
+    out = days.map((d) => {
+      const r = rateOn(d.date);
+      return { ...d, gross: round2(d.gross * r), discounts: round2(d.discounts * r), reversals: round2(d.reversals * r) };
+    });
+  }
+  return { days: out, source, sessions: sessions !== null, currency, timezone, converted: currency !== "EUR" ? currency : null };
 }
 
 /** Testa a ligação (sem gravar nada na Profit Sheet). */

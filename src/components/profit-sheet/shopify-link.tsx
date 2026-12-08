@@ -104,11 +104,12 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
   });
 
   const sync = () => run("sync", async () => {
-    const r = await call<{ from: string; to: string; days: SyncedDay[]; source: "reports" | "orders"; sessions: boolean }>(
+    const r = await call<{ from: string; to: string; days: SyncedDay[]; source: "reports" | "orders"; sessions: boolean; converted: string | null }>(
       "/api/shopify/sync", { method: "POST", body: JSON.stringify({ store: storeId, from, to }) },
     );
     applyShopifyDays(r.days);
     const notes = [
+      r.converted ? `valores convertidos de ${r.converted} para EUR ao câmbio de cada dia (BCE)` : null,
       r.source === "orders" ? "valores calculados a partir das encomendas (a app não tem acesso aos relatórios)" : null,
       r.sessions ? null : "sem sessões (falta a permissão read_reports)",
     ].filter(Boolean);
@@ -132,7 +133,7 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
         <div>
           <h3 className="font-semibold">Shopify · {storeName}</h3>
           <p className="text-sm text-muted-foreground">
-            Preenche receita bruta, descontos, reembolsos, encomendas e sessões. COGS, anúncios e notas não mudam.
+            Preenche receita bruta, descontos, reembolsos, encomendas, AOV e sessões, sempre em euros (convertidos ao câmbio do dia). COGS, anúncios e notas não mudam.
           </p>
         </div>
         <button aria-label="Fechar" onClick={onClose} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted"><X className="size-4" /></button>
