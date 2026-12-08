@@ -31,12 +31,14 @@ export async function listMembers(): Promise<Member[]> {
 export async function createMember(rawUsername: string, password: string, access: MemberAccess): Promise<string | null> {
   const { allowed, stores } = access;
   const admin = !!access.admin;
-  const username = normalizeUsername(rawUsername);
-  if (!isValidUsername(username)) return "O nome de utilizador deve ter 3 a 30 caracteres: letras minúsculas, números, ponto, hífen ou _.";
+  // Guarda-se como foi escrito (com maiúsculas); para entrar, maiúsculas e minúsculas contam igual.
+  const username = rawUsername.trim();
+  const login = normalizeUsername(rawUsername);
+  if (!isValidUsername(login)) return "O nome de utilizador deve ter 3 a 30 caracteres: letras, números, ponto, hífen ou _.";
   if (password.length < 8) return "A password tem de ter pelo menos 8 caracteres.";
 
   if (!isSupabaseConfigured) {
-    if (demoList().some((m) => m.username === username)) return "Já existe um utilizador com esse nome.";
+    if (demoList().some((m) => normalizeUsername(m.username) === login)) return "Já existe um utilizador com esse nome.";
     writeStore(DEMO_KEY, [...demoList(), { id: `demo-${Date.now().toString(36)}`, username, allowed, admin, stores }]);
     return null;
   }
@@ -49,7 +51,7 @@ export async function createMember(rawUsername: string, password: string, access
   const temp = createSupabase(supabaseUrl!, supabaseAnonKey!, {
     auth: { persistSession: false, autoRefreshToken: false, storageKey: "bcbase-new-member" },
   });
-  const { data, error } = await temp.auth.signUp({ email: usernameToEmail(username), password, options: { data: { username } } });
+  const { data, error } = await temp.auth.signUp({ email: usernameToEmail(login), password, options: { data: { username, display_name: username } } });
   if (error) return error.message.toLowerCase().includes("registered") ? "Já existe um utilizador com esse nome." : `Não foi possível criar a conta: ${error.message}`;
   if (!data.user || !data.session) return "A conta foi criada mas precisa de confirmação por email. Desliga \"Confirm email\" no Supabase.";
   await temp.from("profiles").insert({ user_id: data.user.id, username });

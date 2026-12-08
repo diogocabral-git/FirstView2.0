@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 
 const messages: Record<string, string> = {
   login: "Nome de utilizador ou password incorretos.",
-  username: "O nome de utilizador deve ter 3 a 30 caracteres: letras minúsculas, números, ponto, hífen ou _.",
+  username: "O nome de utilizador deve ter 3 a 30 caracteres: letras, números, ponto, hífen ou _.",
   password: "A password deve ter pelo menos 8 caracteres.",
   confirm: "As passwords não coincidem.",
   taken: "Esse nome de utilizador já existe. Escolhe outro.",

@@ -222,7 +222,7 @@ function MemberForm({ initial, canSetAdmin, firstMember, onCancel, onSaved }: { 
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">Nome de utilizador *</span>
-            <input autoFocus autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} placeholder="ex.: maria" className={inputCls} />
+            <input autoFocus autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="ex.: maria" className={inputCls} />
           </label>
           <label className="flex flex-col gap-1 text-sm">
             <span className="text-muted-foreground">Password * <span className="text-xs">(mínimo 8 caracteres)</span></span>
