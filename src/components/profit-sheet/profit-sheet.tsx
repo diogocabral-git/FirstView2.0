@@ -57,7 +57,6 @@ const marginTone = (r: { profit: number; roas: number | null }): Tone =>
 
 const columns: Column[] = [
   { key: "netRev", group: "revenue", label: "Receita líq.", hint: "Total vendido (receita bruta) − reembolsos; os descontos não se tiram", cell: (_, r) => fmtMoney(r.netRev), total: (t) => fmtMoney(t.netRev) },
-  { key: "discounts", group: "revenue", label: "Descontos", input: { field: "discounts", source: "shopify" }, total: (t) => fmtMoney(t.discounts) },
   { key: "reversals", group: "revenue", label: "Reembolsos", input: { field: "reversals", source: "shopify" }, total: (t) => fmtMoney(t.reversals) },
   { key: "orders", group: "revenue", label: "Encomendas", input: { field: "orders", source: "shopify", integer: true }, total: (t) => fmtInt(t.orders) },
   { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda, introduzido por ti", input: { field: "aov", source: "manual" }, total: (t) => fmtMoney(t.aov) },
