@@ -52,8 +52,9 @@ type Node = {
   } | null;
 };
 
+// Usa o campo de topo "disputes" (só precisa de read_shopify_payments_disputes). O caminho antigo,
+// shopifyPaymentsAccount.disputes, exige também read_shopify_payments_accounts e devolvia vazio sem erro.
 const QUERY = `query($after: String, $q: String) {
-  shopifyPaymentsAccount {
     disputes(first: 50, after: $after, query: $q, reverse: true) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -70,7 +71,6 @@ const QUERY = `query($after: String, $q: String) {
         }
       }
     }
-  }
 }`;
 
 /** Chargebacks dos últimos ~12 meses (até 200), mais recentes primeiro. */
@@ -80,11 +80,11 @@ export async function fetchDisputes(link: ShopifyLinkRow, db: SupabaseClient): P
   const since = Date.now() - 400 * 86_400_000;
   let after: string | null = null;
   for (let page = 0; page < 4; page++) {
-    type R = { shopifyPaymentsAccount: { disputes: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: Node[] } } | null };
+    type R = { disputes: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: Node[] } | null };
     const q = `initiated_at:>=${new Date(since).toISOString().slice(0, 10)}`;
     const data: R = await gql<R>(QUERY, { after, q });
-    const conn = data.shopifyPaymentsAccount?.disputes;
-    if (!conn) break;
+    const conn = data.disputes;
+    if (!conn) throw new Error("A Shopify não devolveu os chargebacks (falta a permissão read_shopify_payments_disputes?).");
     for (const n of conn.nodes) out.push(toDispute(n, link.shop_domain));
     const last = conn.nodes[conn.nodes.length - 1];
     if (!conn.pageInfo.hasNextPage || !last || Date.parse(last.initiatedAt) < since) break;
