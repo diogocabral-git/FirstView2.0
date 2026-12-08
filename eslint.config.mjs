@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // App Shopify separada, com o seu próprio lint
+    "shopify-app/**",
   ]),
 ]);
 
