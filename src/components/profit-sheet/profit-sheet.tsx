@@ -470,7 +470,7 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
                                 <EditableCell
                                   label={`${c.label} ${d.date}`}
                                   value={d[c.input.field] ?? null}
-                                  fallback={c.input.field === "txFee" && tracked ? r.txFee : undefined}
+                                  fallback={!tracked ? undefined : c.input.field === "txFee" ? r.txFee : c.input.field === "discounts" || c.input.field === "reversals" ? 0 : undefined}
                                   flagMissing={tracked && c.input.field !== "gross" && c.input.field !== "orders" && c.input.field !== "aov" && c.input.field !== "sessions" && c.input.unit !== "%"}
                                   integer={c.input.integer}
                                   unit={c.input.unit}
