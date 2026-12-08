@@ -20,10 +20,12 @@ import {
 
 export const BER_MIN = 1.5;
 export const BER_MAX = 1.7;
+export const BER_HIGH = 2;
 
-type Side = "above" | "below";
+/** below: abaixo de 1,50 · above: entre 1,70 e 2,00 · high: acima de 2,00 */
+type Side = "high" | "above" | "below";
 export type BerRow = { item: Item; ber: number; side: Side; total: number; collections: string[] };
-export type StoreBer = { store: Store; rows: BerRow[]; above: number; below: number; noCost: number; checked: number };
+export type StoreBer = { store: Store; rows: BerRow[]; high: number; above: number; below: number; noCost: number; checked: number };
 
 const NO_COLLECTION = "Sem coleção";
 
@@ -66,7 +68,7 @@ export function storeBer(store: Store): StoreBer {
     rows.push({
       item,
       ber,
-      side: r > BER_MAX ? "above" : "below",
+      side: r > BER_HIGH ? "high" : r > BER_MAX ? "above" : "below",
       total: cost + (extra.shipping ?? 0) + fee + (extra.other ?? 0),
       collections: [...new Set(inCollections.get(item.key) ?? [])],
     });
@@ -75,6 +77,7 @@ export function storeBer(store: Store): StoreBer {
   return {
     store,
     rows,
+    high: rows.filter((r) => r.side === "high").length,
     above: rows.filter((r) => r.side === "above").length,
     below: rows.filter((r) => r.side === "below").length,
     noCost,
@@ -83,6 +86,11 @@ export function storeBer(store: Store): StoreBer {
 }
 
 const fmtBer = (v: number) => (Number.isFinite(v) ? v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "∞");
+const SIDE: Record<Side, { label: string; text: string; badge: string }> = {
+  high: { label: `Acima de ${fmtBer(BER_HIGH)}`, text: "text-red-400", badge: "bg-red-500/15 text-red-400" },
+  above: { label: `${fmtBer(BER_MAX)} a ${fmtBer(BER_HIGH)}`, text: "text-orange-400", badge: "bg-orange-500/15 text-orange-400" },
+  below: { label: `Abaixo de ${fmtBer(BER_MIN)}`, text: "text-sky-400", badge: "bg-sky-500/15 text-sky-400" },
+};
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Número no menu: quantos produtos estão fora do ideal em todas as lojas. */
@@ -128,7 +136,8 @@ function Overview() {
         big: String(d.rows.length),
         sub: d.checked ? `em ${plural(d.checked, "produto com custo", "produtos com custo")}` : "Ainda não há produtos com Custo do COG",
         cells: [
-          { label: `Acima de ${fmtBer(BER_MAX)}`, value: String(d.above), tone: d.above ? "destructive" : undefined },
+          { label: `Acima de ${fmtBer(BER_HIGH)}`, value: String(d.high), tone: d.high ? "destructive" : undefined },
+          { label: `${fmtBer(BER_MAX)} a ${fmtBer(BER_HIGH)}`, value: String(d.above), tone: d.above ? "warning" : undefined },
           { label: `Abaixo de ${fmtBer(BER_MIN)}`, value: String(d.below), tone: d.below ? "primary" : undefined },
           { label: "No ideal", value: String(ok), tone: ok ? "success" : undefined },
           { label: "Sem Custo do COG", value: String(d.noCost), tone: d.noCost ? "warning" : undefined },
@@ -173,7 +182,8 @@ function OneStore() {
         <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
           {([
             ["all", `Todos (${data.rows.length})`],
-            ["above", `Acima de ${fmtBer(BER_MAX)} (${data.above})`],
+            ["high", `Acima de ${fmtBer(BER_HIGH)} (${data.high})`],
+            ["above", `${fmtBer(BER_MAX)} a ${fmtBer(BER_HIGH)} (${data.above})`],
             ["below", `Abaixo de ${fmtBer(BER_MIN)} (${data.below})`],
           ] as const).map(([k, label]) => (
             <button
@@ -215,7 +225,8 @@ function StoreSection({ data, filter }: { data: StoreBer; filter: "all" | Side }
           </div>
         </div>
         <div className="flex items-center gap-2 text-sm">
-          <span className="rounded-md bg-red-500/15 px-2.5 py-1 font-medium text-red-400">{data.above} acima de {fmtBer(BER_MAX)}</span>
+          <span className="rounded-md bg-red-500/15 px-2.5 py-1 font-medium text-red-400">{data.high} acima de {fmtBer(BER_HIGH)}</span>
+          <span className="rounded-md bg-orange-500/15 px-2.5 py-1 font-medium text-orange-400">{data.above} entre {fmtBer(BER_MAX)} e {fmtBer(BER_HIGH)}</span>
           <span className="rounded-md bg-sky-500/15 px-2.5 py-1 font-medium text-sky-400">{data.below} abaixo de {fmtBer(BER_MIN)}</span>
           <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
         </div>
@@ -256,11 +267,9 @@ function StoreSection({ data, filter }: { data: StoreBer; filter: "all" | Side }
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(r.item.price ?? 0)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(r.total)}</td>
-                        <td className={cn("px-3 py-2 text-right font-semibold tabular-nums", r.side === "above" ? "text-red-400" : "text-sky-400")}>{fmtBer(r.ber)}</td>
+                        <td className={cn("px-3 py-2 text-right font-semibold tabular-nums", SIDE[r.side].text)}>{fmtBer(r.ber)}</td>
                         <td className="px-3 py-2 text-right">
-                          <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", r.side === "above" ? "bg-red-500/15 text-red-400" : "bg-sky-500/15 text-sky-400")}>
-                            {r.side === "above" ? `Acima de ${fmtBer(BER_MAX)}` : `Abaixo de ${fmtBer(BER_MIN)}`}
-                          </span>
+                          <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", SIDE[r.side].badge)}>{SIDE[r.side].label}</span>
                         </td>
                       </tr>
                     ))}

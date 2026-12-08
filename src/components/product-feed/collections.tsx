@@ -74,8 +74,8 @@ export function breakevenRoas(price: number | null, cogs: number | undefined, ex
   return revenue / (revenue - costs);
 }
 
-/** Abaixo de 1,50 verde · 1,50 a 1,7 amarelo · acima de 1,7 vermelho. */
-const berTone = (v: number) => (v < 1.5 ? "text-emerald-400" : v <= 1.7 ? "text-amber-400" : "text-red-400");
+/** Abaixo de 1,50 verde · 1,50 a 1,70 amarelo · 1,70 a 2,00 laranja · acima de 2,00 vermelho. */
+const berTone = (v: number) => (v < 1.5 ? "text-emerald-400" : v <= 1.7 ? "text-amber-400" : v <= 2 ? "text-orange-400" : "text-red-400");
 
 const fmtPctFee = (v: number) => `${v.toLocaleString("pt-PT", { maximumFractionDigits: 2 })}%`;
 const fmtBer = (v: number) => v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
