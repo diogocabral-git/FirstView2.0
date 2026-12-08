@@ -27,7 +27,7 @@ export async function POST(request: Request) {
 
   try {
     const r = await syncLink(a.db, link as ShopifyLinkRow, from, to);
-    return NextResponse.json({ from, to, source: r.source, sessions: r.sessions, converted: r.converted, days: r.days });
+    return NextResponse.json({ from, to, source: r.source, sessions: r.sessions, converted: r.converted, cogs: r.cogs, days: r.days });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "A sincronização falhou." }, { status: 502 });
   }

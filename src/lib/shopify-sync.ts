@@ -28,7 +28,7 @@ export type ShopifyLinkRow = {
 export const SCOPES = "read_orders,read_reports";
 
 /** Valores da Shopify de um dia (só os campos que a ligação preenche). */
-export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null };
+export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; cogs?: number | null };
 
 // ---------- encriptação das credenciais ----------
 
@@ -293,7 +293,96 @@ async function eurRates(currency: string, from: string, to: string): Promise<(da
   };
 }
 
-export type FetchResult = { days: ShopifyDay[]; source: "reports" | "orders"; sessions: boolean; currency: string | null; timezone: string; converted: string | null };
+// ---------- COGS por dia: encomendas × custos do Product Feed ----------
+
+const feedKey = (storeId: string, k: string) => (storeId === "main" ? `fv.v2.feed.${k}` : `fv.v2.s.${storeId}.feed.${k}`);
+const normTitle = (t: string) => t.toLowerCase().replace(/\s+/g, " ").replace(/[–—]/g, "-").trim();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export type CogsDay = { cogs: number; units: number; missingUnits: number };
+export type CogsResult = { byDay: Map<string, CogsDay>; missing: string[] };
+
+type OrdersPage = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: {
+  createdAt: string; test: boolean; cancelledAt: string | null;
+  lineItems: { nodes: { title: string; quantity: number; product?: { handle: string } | null }[] };
+}[] } };
+
+/**
+ * Lê as encomendas de cada dia e soma o custo dos produtos vendidos (Custo do COG + envio + outros,
+ * por unidade, como no Product Feed). Os produtos encontram-se pelo handle ou, sem ele, pelo nome.
+ * Devolve null se a loja ainda não tiver custos no Product Feed.
+ */
+async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow, from: string, to: string, timezone: string): Promise<CogsResult | null> {
+  const { data } = await db.from("user_data").select("key, value").eq("user_id", link.owner_id)
+    .in("key", ["cogs", "costs", "site"].map((k) => feedKey(link.store_id, k)));
+  const get = (k: string) => (data ?? []).find((r) => r.key === feedKey(link.store_id, k))?.value;
+  const cogs = (get("cogs") ?? {}) as Record<string, number>;
+  if (!Object.keys(cogs).length) return null;
+  const extra = (get("costs") ?? {}) as Record<string, { shipping?: number; other?: number }>;
+  const site = get("site") as { data?: { products?: { handle: string; title: string }[] } } | undefined;
+  const byTitle = new Map((site?.data?.products ?? []).map((p) => [normTitle(p.title), p.handle]));
+  const unitCost = (handle: string | undefined) => {
+    if (!handle || cogs[handle] === undefined) return null;
+    const e = extra[handle] ?? {};
+    return cogs[handle] + (e.shipping ?? 0) + (e.other ?? 0);
+  };
+
+  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const pad = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const q = `created_at:>=${pad(from, -1)} created_at:<=${pad(to, 1)}`;
+  const byDay = new Map<string, CogsDay>();
+  const missing = new Set<string>();
+  let withProduct = true;
+  let after: string | null = null;
+  let retries = 0;
+
+  for (let page = 0; page < 400; page++) {
+    const query = `query($q: String!, $after: String) {
+      orders(first: 25, after: $after, query: $q, sortKey: CREATED_AT) {
+        pageInfo { hasNextPage endCursor }
+        nodes { createdAt test cancelledAt lineItems(first: 25) { nodes { title quantity ${withProduct ? "product { handle }" : ""} } } }
+      } }`;
+    let res: OrdersPage;
+    try {
+      res = await gql<OrdersPage>(query, { q, after });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      if (/throttl/i.test(msg) && retries++ < 20) {
+        await sleep(2000);
+        page--;
+        continue;
+      }
+      // Sem acesso aos produtos (read_products): encontra-os só pelo nome.
+      if (withProduct && /permiss|access/i.test(msg)) {
+        withProduct = false;
+        page--;
+        continue;
+      }
+      throw e;
+    }
+    for (const o of res.orders.nodes) {
+      if (o.test || o.cancelledAt) continue;
+      const date = fmt.format(new Date(o.createdAt));
+      if (date < from || date > to) continue;
+      const d = byDay.get(date) ?? { cogs: 0, units: 0, missingUnits: 0 };
+      for (const li of o.lineItems.nodes) {
+        const handle = li.product?.handle ?? byTitle.get(normTitle(li.title));
+        const cost = unitCost(handle);
+        d.units += li.quantity;
+        if (cost === null) {
+          d.missingUnits += li.quantity;
+          missing.add(li.title);
+        } else d.cogs = round2(d.cogs + cost * li.quantity);
+      }
+      byDay.set(date, d);
+    }
+    if (!res.orders.pageInfo.hasNextPage) break;
+    after = res.orders.pageInfo.endCursor;
+  }
+  return { byDay, missing: [...missing].sort() };
+}
+
+export type FetchResult = { days: ShopifyDay[]; source: "reports" | "orders"; sessions: boolean; currency: string | null; timezone: string; converted: string | null; cogs: { days: number; missing: string[] } | null };
 
 /** Vai buscar os dias [from, to] (datas no fuso da loja). Só leitura. */
 export async function fetchShopifyDays(link: ShopifyLinkRow, db: SupabaseClient, from: string, to: string): Promise<FetchResult> {
@@ -326,7 +415,17 @@ export async function fetchShopifyDays(link: ShopifyLinkRow, db: SupabaseClient,
       return { ...d, gross: round2(d.gross * r), discounts: round2(d.discounts * r), reversals: round2(d.reversals * r) };
     });
   }
-  return { days: out, source, sessions: sessions !== null, currency, timezone, converted: currency !== "EUR" ? currency : null };
+  // COGS: custos do Product Feed (em euros, como lá aparecem) × produtos vendidos em cada dia.
+  // Se falhar, o resto da sincronização continua e o COGS fica como estava.
+  const cogs = await cogsFromOrders(gql, db, link, from, to, timezone).catch((e) => {
+    console.error("shopify cogs", link.shop_domain, e instanceof Error ? e.message : e);
+    return null;
+  });
+  if (cogs) out = out.map((d) => ({ ...d, cogs: cogs.byDay.get(d.date)?.cogs ?? 0 }));
+  return {
+    days: out, source, sessions: sessions !== null, currency, timezone, converted: currency !== "EUR" ? currency : null,
+    cogs: cogs ? { days: cogs.byDay.size, missing: cogs.missing } : null,
+  };
 }
 
 /** Testa a ligação (sem gravar nada na Profit Sheet). */
@@ -351,7 +450,7 @@ function blankMonth(ym: string) {
 }
 
 /** Valores de um dia a gravar (só os campos indicados mudam). */
-export type DayPatch = { date: string } & Partial<Record<"gross" | "discounts" | "reversals" | "orders" | "aov" | "sessions", number>>;
+export type DayPatch = { date: string } & Partial<Record<"gross" | "discounts" | "reversals" | "orders" | "aov" | "sessions" | "cogs", number>>;
 
 /** Preenche só os campos indicados; COGS, anúncios, notas, etc. ficam como estão. */
 export async function writeDays(db: SupabaseClient, ownerId: string, storeId: string, days: DayPatch[]) {
@@ -390,6 +489,7 @@ export const toPatch = (d: ShopifyDay): DayPatch => {
   return {
     date: d.date, gross: d.gross, discounts: d.discounts, reversals: d.reversals, orders: d.orders,
     ...(aov !== undefined ? { aov } : {}), ...(d.sessions !== null ? { sessions: d.sessions } : {}),
+    ...(d.cogs !== undefined && d.cogs !== null ? { cogs: d.cogs } : {}),
   };
 };
 

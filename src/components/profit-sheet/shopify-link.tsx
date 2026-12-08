@@ -15,7 +15,7 @@ type LinkInfo = {
   pending: boolean; authorizeUrl: string | null; redirectUri: string | null;
 };
 type Status = { canManage: boolean; link: LinkInfo | null };
-type SyncedDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null };
+type SyncedDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; cogs?: number | null };
 
 const when = new Intl.DateTimeFormat("pt-PT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const dayFmt = new Intl.DateTimeFormat("pt-PT", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -34,7 +34,7 @@ function applyShopifyDays(days: SyncedDay[]) {
       const p = patch.get(d.date);
       if (!p) return d;
       const aov = p.orders > 0 ? Math.round(((p.gross - p.discounts) / p.orders) * 100) / 100 : d.aov;
-      return { ...d, gross: p.gross, discounts: p.discounts, reversals: p.reversals, orders: p.orders, aov, ...(p.sessions !== null ? { sessions: p.sessions } : {}) };
+      return { ...d, gross: p.gross, discounts: p.discounts, reversals: p.reversals, orders: p.orders, aov, ...(p.sessions !== null ? { sessions: p.sessions } : {}), ...(p.cogs !== undefined && p.cogs !== null ? { cogs: p.cogs } : {}) };
     }));
   }
 }
@@ -105,11 +105,12 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
   });
 
   const sync = () => run("sync", async () => {
-    const r = await call<{ from: string; to: string; days: SyncedDay[]; source: "reports" | "orders"; sessions: boolean; converted: string | null }>(
+    const r = await call<{ from: string; to: string; days: SyncedDay[]; source: "reports" | "orders"; sessions: boolean; converted: string | null; cogs: { days: number; missing: string[] } | null }>(
       "/api/shopify/sync", { method: "POST", body: JSON.stringify({ store: storeId, from, to }) },
     );
     applyShopifyDays(r.days);
     const notes = [
+      !r.cogs ? "COGS não preenchido (ainda não há custos no Product Feed)" : r.cogs.missing.length ? `COGS sem custo para: ${r.cogs.missing.slice(0, 5).join(", ")}${r.cogs.missing.length > 5 ? ` e mais ${r.cogs.missing.length - 5}` : ""}` : null,
       r.converted ? `valores convertidos de ${r.converted} para EUR ao câmbio de cada dia (BCE)` : null,
       r.source === "orders" ? "valores calculados a partir das encomendas (a app não tem acesso aos relatórios)" : null,
       r.sessions ? null : "sem sessões (falta a permissão read_reports)",
@@ -135,7 +136,7 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
         <div>
           <h3 className="font-semibold">Shopify · {storeName}</h3>
           <p className="text-sm text-muted-foreground">
-            Preenche receita bruta, descontos, reembolsos, encomendas, AOV e sessões, sempre em euros (convertidos ao câmbio do dia). COGS, anúncios e notas não mudam.
+            Preenche receita bruta, descontos, reembolsos, encomendas, AOV, sessões e COGS (produtos vendidos × custos do Product Feed), sempre em euros. Anúncios e notas não mudam.
           </p>
         </div>
         <button aria-label="Fechar" onClick={onClose} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted"><X className="size-4" /></button>
