@@ -113,7 +113,9 @@ export async function fetchWhopDisputes(apiKey: string, accountId?: string | nul
       throw new WhopError(msg, res.status);
     }
     const body = (await res.json()) as { data?: WhopDispute[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } };
-    for (const d of body.data ?? []) out.push(toDispute(d));
+    // Resposta sem lista: não fingir que não há disputas.
+    if (!Array.isArray(body.data)) throw new WhopError("O Whop respondeu num formato inesperado (sem lista de disputas).", 502);
+    for (const d of body.data) out.push(toDispute(d));
     if (!body.page_info?.has_next_page || !body.page_info.end_cursor) break;
     after = body.page_info.end_cursor;
   }

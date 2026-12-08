@@ -52,7 +52,7 @@ export function ShopifySyncButton({ source = "shopify", config, setRecords, addL
       const { added, updated, log } = r as ReturnType<typeof mergeShopifyDisputes>;
       for (const l of log) addLog(l.id, "status", l.text);
       localStorage.setItem(src.last(store), String(Date.now()));
-      setState({ kind: "ok", at: Date.now(), text: added || updated ? `${added ? `${added} novo${added === 1 ? "" : "s"}` : ""}${added && updated ? " · " : ""}${updated ? `${updated} atualizado${updated === 1 ? "" : "s"}` : ""}` : "sem alterações" });
+      setState({ kind: "ok", at: Date.now(), text: added || updated ? `${added ? `${added} novo${added === 1 ? "" : "s"}` : ""}${added && updated ? " · " : ""}${updated ? `${updated} atualizado${updated === 1 ? "" : "s"}` : ""}` : `sem alterações (${body.disputes.length} lido${body.disputes.length === 1 ? "" : "s"})` });
     } catch {
       setState({ kind: "error", text: "Sem ligação ao servidor." });
     }
