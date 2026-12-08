@@ -20,7 +20,7 @@ export const navigation: NavGroup[] = [
     label: "Marketing",
     items: [
       { label: "Product Feed", href: "/product-feed", icon: Rss, description: "Feed de produtos para Meta e Google." },
-      { label: "Alertas BER", href: "/ber-alerts", icon: Gauge, description: "Produtos com Breakeven ROAS fora do ideal (1,55 a 1,7), por loja e coleção." },
+      { label: "Alertas BER", href: "/ber-alerts", icon: Gauge, description: "Produtos com Breakeven ROAS fora do ideal (1,50 a 1,70), por loja e coleção." },
       { label: "Competitors", href: "/competitors", icon: Eye, description: "Acompanhamento de lojas e anúncios concorrentes." },
       { label: "Brands", href: "/brands", icon: Tag, description: "Marcas que acompanhas, com as lojas e os anúncios de cada uma." },
     ],

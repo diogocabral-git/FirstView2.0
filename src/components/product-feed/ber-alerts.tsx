@@ -15,10 +15,10 @@ import {
   type Collection, type ExtraCosts, type FeePlan, type Item, type SiteSync, type Vat,
 } from "./collections";
 
-// Alertas BER: em cada loja, os produtos com Breakeven ROAS fora do ideal (1,55 a 1,7),
+// Alertas BER: em cada loja, os produtos com Breakeven ROAS fora do ideal (1,50 a 1,70),
 // agrupados pela coleção a que pertencem. O BER é calculado como no Product Feed.
 
-export const BER_MIN = 1.55;
+export const BER_MIN = 1.5;
 export const BER_MAX = 1.7;
 
 type Side = "above" | "below";
