@@ -39,7 +39,6 @@ const cols: { label: string; get: (r: Row) => string; tone?: boolean }[] = [
   { label: "Margem", get: (r) => fmtPct(r.margin), tone: true },
   { label: "Custo total", get: (r) => fmtMoney(r.totalCost) },
   { label: "ATC", get: (r) => fmtPct(r.atc) },
-  { label: "Checkout", get: (r) => fmtPct(r.checkout) },
   { label: "CVR", get: (r) => fmtPct(r.cvr) },
   { label: "Receita bruta", get: (r) => fmtMoney(r.gross) },
   { label: "Descontos", get: (r) => fmtMoney(r.discounts) },
