@@ -7,11 +7,14 @@ import { isValidUsername, normalizeUsername, usernameToEmail } from "@/lib/supab
 export async function signIn(formData: FormData) {
   const username = normalizeUsername(String(formData.get("username") ?? ""));
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({
+  const { data, error } = await supabase.auth.signInWithPassword({
     email: usernameToEmail(username),
     password: String(formData.get("password") ?? ""),
   });
   if (error) redirect("/login?error=login");
+  // Utilizadores criados em Utilizadores: no 1.º e 2.º login aparece o pop-up para mudar a palavra-passe.
+  const left = Number(data.user?.user_metadata?.pw_prompts_left ?? 0);
+  if (left > 0) await supabase.auth.updateUser({ data: { pw_prompts_left: left - 1, pw_prompt: true } });
   redirect("/dashboard");
 }
 
