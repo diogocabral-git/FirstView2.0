@@ -38,8 +38,19 @@ export async function GET(request: Request) {
 
   // Assinatura da Shopify: HMAC-SHA256 de todos os parâmetros (menos hmac), ordenados, com o Client secret.
   const secret = decrypt(link.secret_enc);
-  const message = [...params.entries()].filter(([k]) => k !== "hmac").sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("&");
-  if (!safeEqual(createHmac("sha256", secret).update(message).digest("hex"), hmac)) return back(request, "erro-assinatura");
+  // A Shopify assina a query tal como a envia; conforme o parâmetro (ex.: host), os valores podem vir codificados.
+  // Aceita-se a mensagem com os valores tal como chegaram (crus) ou descodificados.
+  const raw = new URL(request.url).search.replace(/^\?/, "").split("&").filter((p) => p && !p.startsWith("hmac="));
+  const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const candidates = [
+    [...raw].sort(byKey).join("&"),
+    [...params.entries()].filter(([k]) => k !== "hmac").sort(([a], [b]) => byKey(a, b)).map(([k, v]) => `${k}=${v}`).join("&"),
+  ];
+  const ok = candidates.some((m) => safeEqual(createHmac("sha256", secret).update(m).digest("hex"), hmac));
+  if (!ok) {
+    console.error("shopify callback hmac", shop, "params:", [...params.keys()].join(","));
+    return back(request, "erro-assinatura");
+  }
 
   // Tokens que expiram (obrigatório nas apps novas): 1 hora + refresh token de 90 dias.
   const r = await requestToken(link.shop_domain, { client_id: link.client_id, client_secret: secret, code, expiring: "1" });
