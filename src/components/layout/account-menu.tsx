@@ -104,7 +104,7 @@ export function AccountMenu() {
 
 const inputCls = "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary disabled:opacity-60";
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="w-full max-w-sm rounded-xl border border-border bg-card p-5 shadow-2xl">
@@ -164,7 +164,7 @@ function ProfileModal({ username, displayName, onClose, onSaved }: { username: s
   );
 }
 
-function PasswordModal({ username, onClose }: { username: string; onClose: () => void }) {
+export function PasswordModal({ username, onClose, onChanged }: { username: string; onClose: () => void; onChanged?: () => Promise<void> | void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -186,6 +186,7 @@ function PasswordModal({ username, onClose }: { username: string; onClose: () =>
     const { error } = await supabase.auth.updateUser({ password: next });
     setBusy(false);
     if (error) return setError(`Não foi possível mudar: ${error.message}`);
+    await onChanged?.();
     onClose();
     void showNotice({ title: "Palavra-passe mudada", body: "Da próxima vez que entrares, usa a palavra-passe nova." });
   }

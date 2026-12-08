@@ -51,7 +51,8 @@ export async function createMember(rawUsername: string, password: string, access
   const temp = createSupabase(supabaseUrl!, supabaseAnonKey!, {
     auth: { persistSession: false, autoRefreshToken: false, storageKey: "bcbase-new-member" },
   });
-  const { data, error } = await temp.auth.signUp({ email: usernameToEmail(login), password, options: { data: { username, display_name: username } } });
+  const { data, error } = await temp.auth.signUp({ email: usernameToEmail(login), password, // pw_prompts_left: nos 2 primeiros logins a app pergunta se quer mudar a palavra-passe.
+    options: { data: { username, display_name: username, pw_prompts_left: 2 } } });
   if (error) return error.message.toLowerCase().includes("registered") ? "Já existe um utilizador com esse nome." : `Não foi possível criar a conta: ${error.message}`;
   if (!data.user || !data.session) return "A conta foi criada mas precisa de confirmação por email. Desliga \"Confirm email\" no Supabase.";
   await temp.from("profiles").insert({ user_id: data.user.id, username });
