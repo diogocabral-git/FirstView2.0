@@ -121,8 +121,19 @@ function client(shop: string, token: string): Gql {
     if (res.status === 401) throw new ShopifyError("O token da Shopify já não é válido. Volta a ligar a loja.");
     if (res.status === 402 || res.status === 423) throw new ShopifyError("A loja Shopify está bloqueada ou sem plano ativo.");
     if (res.status === 404) throw new ShopifyError("Loja não encontrada. Confirma o endereço .myshopify.com.");
-    const body = (await res.json().catch(() => null)) as { data?: T; errors?: { message: string; extensions?: { code?: string } }[] } | null;
-    if (!res.ok || !body) throw new ShopifyError(`A Shopify respondeu com erro ${res.status}.`);
+    const text = await res.text();
+    let body: { data?: T; errors?: string | { message: string; extensions?: { code?: string } }[] } | null = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+    if (!res.ok || !body) {
+      const detail = typeof body?.errors === "string" ? body.errors : Array.isArray(body?.errors) ? body.errors.map((e) => e.message).join("; ") : text.slice(0, 200);
+      console.error("shopify graphql", shop, res.status, detail);
+      throw new ShopifyError(`A Shopify respondeu com erro ${res.status}${detail ? `: ${detail}` : ""}.`);
+    }
+    if (typeof body.errors === "string") throw new ShopifyError(body.errors);
     if (body.errors?.length && !body.data) {
       const msg = body.errors.map((e) => e.message).join("; ");
       if (body.errors.some((e) => e.extensions?.code === "ACCESS_DENIED") || /access denied|required access/i.test(msg)) {
