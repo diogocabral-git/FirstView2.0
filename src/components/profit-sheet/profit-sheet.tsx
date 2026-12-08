@@ -51,15 +51,14 @@ const groups: { key: GroupKey; label: string; head: string; bar: string }[] = [
 ];
 
 const profitTone = (r: { profit: number }): Tone => (r.profit >= 0 ? "pos" : "neg");
-/** Margem pela performance do ROAS: < 1,7 mau, 1,7–2,0 perto do break-even, > 2,0 bom. Sem anúncios, pelo sinal do lucro. */
+/** Lucro negativo é sempre vermelho. Senão, margem pela performance do ROAS: < 1,7 mau, 1,7–2,0 perto do break-even, > 2,0 bom. Sem anúncios, pelo sinal do lucro. */
 const marginTone = (r: { profit: number; roas: number | null }): Tone =>
-  r.roas === null ? profitTone(r) : r.roas < 1.7 ? "neg" : r.roas <= 2 ? "mid" : "pos";
+  r.profit < 0 || r.roas === null ? profitTone(r) : r.roas < 1.7 ? "neg" : r.roas <= 2 ? "mid" : "pos";
 
 const columns: Column[] = [
-  { key: "gross", group: "revenue", label: "Receita bruta", input: { field: "gross", source: "shopify" }, total: (t) => fmtMoney(t.gross) },
+  { key: "netRev", group: "revenue", label: "Receita líq.", hint: "Bruta − descontos − reembolsos", cell: (_, r) => fmtMoney(r.netRev), total: (t) => fmtMoney(t.netRev) },
   { key: "discounts", group: "revenue", label: "Descontos", input: { field: "discounts", source: "shopify" }, total: (t) => fmtMoney(t.discounts) },
   { key: "reversals", group: "revenue", label: "Reembolsos", input: { field: "reversals", source: "shopify" }, total: (t) => fmtMoney(t.reversals) },
-  { key: "netRev", group: "revenue", label: "Receita líq.", hint: "Bruta − descontos − reembolsos", cell: (_, r) => fmtMoney(r.netRev), total: (t) => fmtMoney(t.netRev) },
   { key: "orders", group: "revenue", label: "Encomendas", input: { field: "orders", source: "shopify", integer: true }, total: (t) => fmtInt(t.orders) },
   { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda, introduzido por ti", input: { field: "aov", source: "manual" }, total: (t) => fmtMoney(t.aov) },
 
