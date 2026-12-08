@@ -95,9 +95,10 @@ async function accessToken(link: ShopifyLinkRow, db: SupabaseClient): Promise<st
   const body = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
   if (!res.ok || !body.access_token) {
     const why = body.error_description || body.error || `erro ${res.status}`;
-    if (/shop_not_permitted|cannot be performed on this shop/i.test(`${body.error ?? ""} ${why}`)) throw new ShopifyError("A loja não está na mesma organização da app: é preciso autorizar por link.", "not_permitted");
-    if (res.status === 401 || /invalid_client/i.test(why)) throw new ShopifyError("Client ID ou Client secret errados.");
-    throw new ShopifyError(`A Shopify recusou o acesso (${why}). Confirma que a app está instalada na loja.`);
+    console.error("shopify client_credentials", link.shop_domain, res.status, why);
+    if (res.status === 401) throw new ShopifyError("Client ID ou Client secret errados.");
+    // Loja fora da organização da app ou app ainda não instalada: autoriza-se por link (instala a app).
+    throw new ShopifyError(`É preciso autorizar a app na loja (${why}).`, "not_permitted");
   }
   const expires = new Date(Date.now() + (body.expires_in ?? 86_399) * 1000).toISOString();
   await db.from("shopify_links").update({ token_enc: encrypt(body.access_token), token_expires_at: expires })
