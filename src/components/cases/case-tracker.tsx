@@ -10,7 +10,7 @@ import { StoreOverview } from "@/components/cases/store-overview";
 import { addDays, dayShort, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { sumDays } from "@/lib/profit-sheet";
-import { APPROVAL_STATES, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
+import { APPROVAL_STATES, CHECK_SEP, checkedOf, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
 import { useAuthorName } from "@/lib/supabase/use-username";
 import { askConfirm, askText, showNotice } from "@/components/ui/dialog";
 import { PeriodSelect, customLabel, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
@@ -78,6 +78,7 @@ function matchesSearch(r: CaseRecord, query: string) {
   const q = plain(query);
   if (!q) return true;
   if (plain(String(r.customer ?? "")).includes(q)) return true;
+  if (q.length >= 3 && plain(String(r.order ?? "")).replace(/^#/, "").includes(q.replace(/^#/, ""))) return true;
   const [y, m, d] = r.date.split("-");
   const day = String(Number(d));
   const dates = [r.date, `${d}/${m}/${y}`, `${d}/${m}`, `${day}/${Number(m)}`, `${day}/${Number(m)}/${y}`, `${d}-${m}-${y}`, `${d}-${m}`, `${day}-${Number(m)}`, plain(dayShort(r.date))];
@@ -457,6 +458,8 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
       const v = initial?.[f.key];
       base[f.key] = v === null || v === undefined ? (initial ? "" : f.default ?? "") : isNum(f.type) ? String(v).replace(".", ",") : String(v);
     }
+    // Casos antigos sem o campo do valor: usa o valor que já estava guardado.
+    if (initial && config.amountFrom && !base[config.amountFrom] && initial.amount) base[config.amountFrom] = String(initial.amount).replace(".", ",");
     return base;
   });
   const withRefund = (p: Record<string, string>) => {
@@ -497,8 +500,8 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
       <h3 className="font-semibold">{initial ? `Editar ${config.item}` : config.newLabel}</h3>
       {!initial && config.amountFrom && !config.simpleForm && (
         <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
-          <p className="text-sm text-muted-foreground">Cola aqui a mensagem do caso (como enviarias no WhatsApp) e carrega em Preencher. Os campos que a plataforma reconhecer ficam preenchidos; confirma o resto.</p>
-          <textarea rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={"#GRACEWINDSOR1309\nOriginal order value: £50.92\nPartial refund (55%): £28.01"} className={inputCls} />
+          <p className="text-sm text-muted-foreground">{config.paste?.hint ?? "Cola aqui a mensagem do caso (como enviarias no WhatsApp) e carrega em Preencher. Os campos que a plataforma reconhecer ficam preenchidos; confirma o resto."}</p>
+          <textarea rows={config.paste ? 6 : 4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={config.paste?.placeholder ?? "#GRACEWINDSOR1309\nOriginal order value: £50.92\nPartial refund (55%): £28.01"} className={inputCls} />
           <button type="button" disabled={!paste.trim()} onClick={fillFromMessage} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50">Preencher a partir da mensagem</button>
         </div>
       )}
@@ -520,8 +523,28 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
           {g.name && <legend className="pr-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.name}</legend>}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {g.fields.map((f) => (
-          <Field key={f.key} label={f.type === "money" && config.currencyField ? `${f.label} (${sym})` : f.label} required={f.required} wide={f.type === "textarea"}>
-            {f.type === "select" ? (
+          <Field key={f.key} label={f.type === "money" && config.currencyField ? `${f.label} (${sym})` : f.label} required={f.required} wide={f.type === "textarea" || f.type === "checklist"}>
+            {f.type === "checklist" ? (
+              <div className="flex flex-wrap gap-2">
+                {f.options?.map((o) => {
+                  const on = checkedOf(values[f.key]).includes(o);
+                  return (
+                    <button
+                      key={o}
+                      type="button"
+                      onClick={() => {
+                        const cur = checkedOf(values[f.key]);
+                        const next = f.options!.filter((x) => (x === o ? !on : cur.includes(x)));
+                        set(f.key, next.join(CHECK_SEP));
+                      }}
+                      className={cn("rounded-full border px-3 py-1 text-xs", on ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300" : "border-border text-muted-foreground hover:bg-muted")}
+                    >
+                      {on ? "✓ " : ""}{o}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : f.type === "select" ? (
               <select value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} className={inputCls}>
                 <option value="">Escolher…</option>
                 {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
@@ -593,6 +616,16 @@ export function CaseFields({ config, record, className, wide }: { config: CaseCo
       return <>{fmtPercent(Number(v))}{base > 0 && <span className="text-muted-foreground"> · {fmtCur((base * Number(v)) / 100, cur)} da encomenda</span>}</>;
     }
     if (f.type === "date") return dayShort(String(v));
+    if (f.type === "checklist") {
+      const on = checkedOf(v);
+      return (
+        <span className="flex flex-wrap gap-1.5">
+          {f.options?.map((o) => (
+            <span key={o} className={cn("rounded-full px-2 py-0.5 text-xs", on.includes(o) ? "bg-emerald-500/15 text-emerald-300" : "bg-muted text-muted-foreground line-through decoration-muted-foreground/40")}>{o}</span>
+          ))}
+        </span>
+      );
+    }
     if (f.type === "url") return <a href={String(v)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Abrir <ExternalLink className="size-3" /></a>;
     if (f.type === "email") return <a href={`mailto:${v}`} className="text-primary hover:underline">{String(v)}</a>;
     return <span className="whitespace-pre-wrap break-words">{String(v)}</span>;
@@ -604,7 +637,7 @@ export function CaseFields({ config, record, className, wide }: { config: CaseCo
           {g.name && <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.name}</p>}
           <dl className={cn("grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2", wide && "lg:grid-cols-4")}>
             {g.fields.map((f) => (
-              <div key={f.key} className={cn("min-w-0", f.type === "textarea" && "sm:col-span-2", f.type === "textarea" && wide && "lg:col-span-4")}>
+              <div key={f.key} className={cn("min-w-0", (f.type === "textarea" || f.type === "checklist") && "sm:col-span-2", (f.type === "textarea" || f.type === "checklist") && wide && "lg:col-span-4")}>
                 <dt className="text-muted-foreground">{f.label}</dt>
                 <dd className="mt-0.5">{show(f)}</dd>
               </div>
@@ -878,7 +911,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
 }
 
 /** Lê uma mensagem como as do WhatsApp (#ENCOMENDA, £valor, 55%…) e devolve os campos reconhecidos. */
-function parseMessage(text: string, config: CaseConfig): Record<string, string> {
+export function parseMessage(text: string, config: CaseConfig): Record<string, string> {
   const out: Record<string, string> = {};
   const has = (key: string) => config.fields.some((f) => f.key === key);
   const option = (key: string, wanted: string[]) => {
@@ -928,6 +961,124 @@ function parseMessage(text: string, config: CaseConfig): Record<string, string> 
   if (typ) out.type = typ;
   if (refundAsked && !partial && out.orderValue) out.refundPct = "100";
 
+  if (config.kind === "chargebacks") return { ...out, ...parseChargeback(text, config) };
   if (has("notes")) out.notes = text.trim();
   return out;
+}
+
+const MONTHS: Record<string, number> = {
+  jan: 1, january: 1, janeiro: 1, feb: 2, february: 2, fev: 2, fevereiro: 2, mar: 3, march: 3, marco: 3, apr: 4, april: 4, abr: 4, abril: 4,
+  may: 5, mai: 5, maio: 5, jun: 6, june: 6, junho: 6, jul: 7, july: 7, julho: 7, aug: 8, august: 8, ago: 8, agosto: 8,
+  sep: 9, sept: 9, september: 9, set: 9, setembro: 9, oct: 10, october: 10, out: 10, outubro: 10, nov: 11, november: 11, novembro: 11,
+  dec: 12, december: 12, dez: 12, dezembro: 12,
+};
+/** "25 November 2026", "Nov 25, 2026", "25/11/2026" ou "2026-11-25" → "2026-11-25". */
+function parseDateText(raw: string): string {
+  const t = plain(raw).replace(/,/g, " ");
+  const iso = t.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (iso) return `${iso[1]}-${pad(+iso[2])}-${pad(+iso[3])}`;
+  const dmy = t.match(/(\d{1,2})[/.](\d{1,2})[/.](\d{4})/);
+  if (dmy) return `${dmy[3]}-${pad(+dmy[2])}-${pad(+dmy[1])}`;
+  const a = t.match(/(\d{1,2})(?:st|nd|rd|th)?\s+(?:de\s+)?([a-z]+)\.?\s+(?:de\s+)?(\d{4})/);
+  if (a && MONTHS[a[2]]) return `${a[3]}-${pad(MONTHS[a[2]])}-${pad(+a[1])}`;
+  const b = t.match(/([a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\s+(\d{4})/);
+  if (b && MONTHS[b[1]]) return `${b[3]}-${pad(MONTHS[b[1]])}-${pad(+b[2])}`;
+  return "";
+}
+
+/** Lê o texto dos PDFs dos casos na Drive (Official Chargeback Reason, Evidence…) ou de uma disputa do Shopify. */
+function parseChargeback(text: string, config: CaseConfig): Record<string, string> {
+  const out: Record<string, string> = {};
+  // Texto copiado de PDF: junta espaços e tira escapes (\#).
+  const t = text.replace(/\\#/g, "#").replace(/[ \t]+/g, " ");
+  const lower = plain(t);
+  const option = (key: string, value: string) => config.fields.find((x) => x.key === key)?.options?.includes(value) ? value : undefined;
+  const after = (labels: string, stop = "\\n") => {
+    const m = t.match(new RegExp(`(?:^|\\n|\\|)\\s*(?:${labels})\\s*[:|\\-–]?\\s*\\n?\\s*([^${stop}]+)`, "i"));
+    return m ? m[1].trim() : "";
+  };
+  const money = (labels: string) => {
+    const m = t.match(new RegExp(`(?:${labels})\\s*[:|]?\\s*\\n?\\s*[£€$]?\\s*(\\d+(?:[.,]\\d{1,2})?)`, "i"));
+    if (!m) return "";
+    const n = parseNumber(m[1]);
+    return n === null ? "" : String(n).replace(".", ",");
+  };
+
+  const order = t.match(/#\s*([A-Za-z]+\d+)/);
+  if (order) out.order = `#${order[1].toUpperCase()}`;
+
+  // Cliente: "Customer Rita Moore" ou "Order #X | Janet Smith | 4 December 2026".
+  const cust = after("Customer(?: name)?|Cliente", "\\n|");
+  const header = t.match(/#[A-Za-z]+\d+\s*[|•·]\s*([^|•·\n]+?)\s*[|•·]/);
+  const name = (cust && !/claim|states|alega/i.test(cust) ? cust : "") || (header ? header[1].trim() : "");
+  if (name) out.customer = name.replace(/\s+(?:Official|Opened|Status|Chargeback).*$/i, "").trim();
+
+  const email = t.match(/[\w.+-]+@[\w-]+\.[\w.]+/);
+  if (email) out.email = email[0];
+
+  if (/£|\bGBP\b/.test(t)) out.currency = "GBP";
+  else if (/€|\bEUR\b/.test(t)) out.currency = "EUR";
+  else if (/\$|\bUSD\b/.test(t)) out.currency = "USD";
+
+  const disputed = money("Disputed amount|Amount disputed|Dispute amount|Valor (?:em )?disput(?:a|ado)|Chargeback amount");
+  if (disputed) out.disputedAmount = disputed;
+  const fee = money("Chargeback fee|Dispute fee|Fee|Taxa(?: de chargeback)?");
+  if (fee) out.fee = fee;
+
+  const opened = after("Opened(?: on)?|Dispute opened|Aberto(?: em)?|Data de abertura");
+  if (opened && parseDateText(opened)) out.date = parseDateText(opened);
+  const due = after("Automatic submission|Submit (?:evidence )?by|Respond by|Response due|Evidence due by|Due (?:date|by)|Prazo(?: para provas)?");
+  if (due && parseDateText(due)) out.dueDate = parseDateText(due);
+
+  const pm = t.match(/(Visa|Mastercard|Master Card|American Express|Amex|Maestro|Discover|PayPal|Apple Pay|Google Pay)\s*(?:card\s*)?(?:ending(?: in)?|terminado em|•+|\*+|x+)?\s*(\d{4})?/i);
+  if (pm) out.paymentMethod = pm[2] ? `${pm[1]} terminado em ${pm[2]}` : pm[1];
+
+  if (/paypal/i.test(t) && !/shopify/i.test(t)) out.platform = option("platform", "PayPal") ?? "";
+  else if (/shopify|exhibit a/i.test(t)) out.platform = option("platform", "Shopify Payments") ?? "";
+
+  // Pode haver um título "Official Chargeback Reason" antes da linha com o motivo: junta todas as linhas encontradas.
+  const reasonLines = [...t.matchAll(/(?:^|\n|\|)\s*(?:Official (?:chargeback )?reason|Chargeback reason|Dispute reason|Reason|Motivo(?: oficial)?)\s*[:|\-–]?\s*\n?\s*([^\n]+)/gi)].map((m) => m[1]);
+  const reasonText = plain(reasonLines.join(" ") || lower);
+  const reason =
+    /not received|nao recebid|never arrived/.test(reasonText) ? "Produto não recebido" :
+    /fraud/.test(reasonText) ? "Fraude" :
+    /unrecogni[sz]ed|nao reconhec/.test(reasonText) ? "Não reconhecido" :
+    /not as described|significantly different|nao corresponde/.test(reasonText) ? "Não corresponde à descrição" :
+    /unacceptable|defective|damaged|nao aceitavel/.test(reasonText) ? "Produto não aceitável" :
+    /duplicate|duplicad/.test(reasonText) ? "Cobrança duplicada" :
+    /credit not processed|refund not processed|credito nao processado/.test(reasonText) ? "Crédito não processado" :
+    /subscription|subscri/.test(reasonText) ? "Subscrição cancelada" : "";
+  if (reason && option("reason", reason)) out.reason = reason;
+
+  const claim = t.match(/Customer claim(?: and response)?\s*\n+([\s\S]+?)(?:\n\s*\n|$)/i);
+  if (claim) out.claim = claim[1].replace(/\s*\n\s*/g, " ").trim();
+
+  const resp =
+    /product (?:was )?delivered|delivered to the customer/.test(lower) ? "Produto entregue ao cliente" :
+    /authori[sz]ed the (?:purchase|transaction)/.test(lower) ? "Compra autorizada pelo cliente" :
+    /as described/.test(lower) && !/not as described/.test(lower) ? "Produto corresponde à descrição" : "";
+  if (resp && option("response", resp)) out.response = resp;
+
+  const trk = t.match(/\b(4PX\d{10,}[A-Z]{0,2}|[A-Z]{2}\d{9}[A-Z]{2}|1Z[0-9A-Z]{16}|YT\d{16}|UUS\w{10,}|LP\d{12,})\b/);
+  if (trk) out.trackingNumber = trk[1];
+  const delivered = t.match(/deliver(?:y|ed)[^.\n]{0,80}?\bon\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i);
+  if (delivered && parseDateText(delivered[1])) out.deliveredAt = parseDateText(delivered[1]);
+
+  const drive = t.match(/https:\/\/drive\.google\.com\/\S+/);
+  if (drive) out.tracking = drive[0];
+
+  const ev = config.fields.find((f) => f.key === "evidence");
+  if (ev?.options) {
+    const got = [
+      /official (?:chargeback )?reason|chargeback reason/i.test(t) && "Motivo oficial do chargeback",
+      /order (?:and|&) payment|payment summary|order placed|order total/i.test(t) && "Encomenda e pagamento",
+      /tracking|shipping|delivery evidence|fulfil/i.test(t) && "Envio e tracking",
+      /email communication|email history|correspondence (?:attached|history)/i.test(t) && "Emails com o cliente",
+      /customer photos|attachments/i.test(t) && "Fotos / anexos do cliente",
+      /payment verification|authori[sz]ation|3d ?secure|avs|cvv/i.test(t) && "Autorização do pagamento / fraude",
+    ].filter((x): x is string => !!x && ev.options!.includes(x));
+    if (got.length) out.evidence = got.join(CHECK_SEP);
+  }
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v));
 }

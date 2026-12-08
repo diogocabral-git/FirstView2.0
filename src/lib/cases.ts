@@ -5,7 +5,7 @@ export type Tone = "neutral" | "warning" | "good" | "bad";
 export type CaseField = {
   key: string;
   label: string;
-  type: "text" | "email" | "money" | "percent" | "date" | "select" | "url" | "textarea";
+  type: "text" | "email" | "money" | "percent" | "date" | "select" | "url" | "textarea" | "checklist";
   options?: string[];
   required?: boolean;
   inTable?: boolean;
@@ -63,7 +63,13 @@ export type CaseConfig = {
   storeOverview?: boolean;
   /** Esconder os resumos (cartões no topo e repartição por motivo). */
   hideStats?: boolean;
+  /** Texto e exemplo da caixa "colar" no formulário de um caso novo. */
+  paste?: { hint: string; placeholder: string };
 };
+
+/** Separador dos itens marcados num campo "checklist" (guardado como texto). */
+export const CHECK_SEP = " | ";
+export const checkedOf = (v: unknown) => (typeof v === "string" && v ? v.split(CHECK_SEP) : []);
 
 export type CaseRecord = {
   id: string;
@@ -133,6 +139,8 @@ const CUSTOMER = "Cliente e encomenda";
 const REQUEST = "Pedido";
 const CASE = "Caso";
 const RESOLUTION = "Resolução";
+const CHARGEBACK = "Chargeback";
+const EVIDENCE = "Provas";
 
 export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
   refunds: {
@@ -190,17 +198,40 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     feeField: "fee",
     rateLabel: "Taxa de chargeback",
     winRate: true,
+    amountLabel: "Valor em disputa",
+    amountFrom: "disputedAmount",
+    currencyField: "currency",
+    paste: {
+      hint: "Abre o PDF do caso na Drive (\"Official Chargeback Reason\" e, se houver, o de encomenda/tracking), copia o texto todo (Ctrl+A, Ctrl+C), cola aqui e carrega em Preencher. Encomenda, cliente, motivo, valores, prazo, cartão e tracking ficam preenchidos; confirma o resto.",
+      placeholder: "Order #GRACEWINDSOR1409\nCustomer Rita Moore\nOfficial reason Product not received\nOpened 25 November 2026\nDisputed amount £29.95 GBP\nFee £8.32 GBP\nAutomatic submission 9 December 2026, 11:00 PM\nPayment method Visa ending in 5373",
+    },
     fields: [
-      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234" },
-      { key: "platform", label: "Plataforma", type: "select", inTable: true, options: platforms },
+      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#GRACEWINDSOR1234", group: CUSTOMER },
+      { key: "customer", label: "Cliente", type: "text", inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
+      { key: "email", label: "Email do cliente", type: "email", placeholder: "cliente@email.com", group: CUSTOMER },
+      { key: "paymentMethod", label: "Método de pagamento", type: "text", placeholder: "Visa terminado em 5373", group: CUSTOMER },
+      { key: "platform", label: "Plataforma", type: "select", options: platforms, default: "Shopify Payments", group: CHARGEBACK },
       {
-        key: "reason", label: "Motivo", type: "select", required: true, inTable: true,
-        options: ["Fraude", "Produto não recebido", "Não corresponde à descrição", "Cobrança duplicada", "Subscrição cancelada", "Não reconhecido", "Outro"],
+        key: "reason", label: "Motivo", type: "select", required: true, inTable: true, group: CHARGEBACK,
+        options: ["Produto não recebido", "Fraude", "Não reconhecido", "Não corresponde à descrição", "Produto não aceitável", "Cobrança duplicada", "Crédito não processado", "Subscrição cancelada", "Outro"],
       },
-      { key: "fee", label: "Taxa de chargeback", type: "money", inTable: true, placeholder: "15" },
-      { key: "dueDate", label: "Prazo para provas", type: "date", inTable: true },
-      { key: "tracking", label: "Tracking / provas", type: "url", placeholder: "Link do tracking ou das provas" },
-      { key: "notes", label: "Notas", type: "textarea" },
+      { key: "currency", label: "Moeda", type: "select", required: true, options: CURRENCIES, default: "GBP", group: CHARGEBACK },
+      { key: "disputedAmount", label: "Valor em disputa", type: "money", required: true, placeholder: "0,00", group: CHARGEBACK },
+      { key: "fee", label: "Taxa de chargeback", type: "money", inTable: true, placeholder: "8,32", group: CHARGEBACK },
+      { key: "dueDate", label: "Prazo para provas", type: "date", inTable: true, group: CHARGEBACK },
+      { key: "claim", label: "O que o cliente alega", type: "textarea", placeholder: "Ex.: diz que não recebeu a encomenda e que contactou a loja sem resposta.", group: CHARGEBACK },
+      {
+        key: "response", label: "Resposta escolhida", type: "select", group: EVIDENCE,
+        options: ["Produto entregue ao cliente", "Compra autorizada pelo cliente", "Produto corresponde à descrição", "Reembolso já feito", "Sem direito a reembolso / cancelamento", "Aceitar o chargeback"],
+      },
+      { key: "trackingNumber", label: "Nº de tracking", type: "text", placeholder: "4PX3003355909315CN", group: EVIDENCE },
+      { key: "deliveredAt", label: "Entregue em (tracking)", type: "date", group: EVIDENCE },
+      { key: "tracking", label: "Pasta do caso na Drive", type: "url", placeholder: "Link da pasta #GRACEWINDSOR… na Drive", group: EVIDENCE },
+      {
+        key: "evidence", label: "Provas reunidas", type: "checklist", group: EVIDENCE,
+        options: ["Motivo oficial do chargeback", "Encomenda e pagamento", "Envio e tracking", "Emails com o cliente", "Fotos / anexos do cliente", "Autorização do pagamento / fraude"],
+      },
+      { key: "notes", label: "Notas", type: "textarea", group: EVIDENCE },
     ],
     statuses: [
       { key: "needs_response", label: "Precisa de resposta", tone: "warning", open: true },
