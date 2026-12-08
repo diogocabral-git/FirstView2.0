@@ -7,10 +7,14 @@ import { AlertTriangle, ArrowLeft, Lock, RotateCcw, ExternalLink, MessageSquareP
 import { cn } from "@/lib/utils";
 import { useActiveStoreName, useMounted, useStore, useStoreTick, writeStore } from "@/lib/store";
 import { StoreOverview } from "@/components/cases/store-overview";
+import { CaseDocuments } from "@/components/cases/case-documents";
+import { ChargebacksBoard } from "@/components/cases/chargebacks-board";
+import { ShopifySyncButton } from "@/components/cases/shopify-disputes-sync";
 import { addDays, dayShort, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { sumDays } from "@/lib/profit-sheet";
-import { APPROVAL_STATES, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
+import { APPROVAL_STATES, CHECK_SEP, checkedOf, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
+import { OFFER_ANSWERS, chargebackInsights, nextStep, missingEvidence, offerValue, offersOf, offersToString, parseChargeback, type Offer } from "@/lib/chargebacks";
 import { useAuthorName } from "@/lib/supabase/use-username";
 import { askConfirm, askText, showNotice } from "@/components/ui/dialog";
 import { PeriodSelect, customLabel, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
@@ -78,6 +82,7 @@ function matchesSearch(r: CaseRecord, query: string) {
   const q = plain(query);
   if (!q) return true;
   if (plain(String(r.customer ?? "")).includes(q)) return true;
+  if (q.length >= 3 && plain(String(r.order ?? "")).replace(/^#/, "").includes(q.replace(/^#/, ""))) return true;
   const [y, m, d] = r.date.split("-");
   const day = String(Number(d));
   const dates = [r.date, `${d}/${m}/${y}`, `${d}/${m}`, `${day}/${Number(m)}`, `${day}/${Number(m)}/${y}`, `${d}-${m}-${y}`, `${d}-${m}`, `${day}-${Number(m)}`, plain(dayShort(r.date))];
@@ -137,7 +142,7 @@ function Inner({ config }: { config: CaseConfig }) {
   const [records, setRecords] = useStore<CaseRecord[]>(config.storageKey, empty);
   useMigrate(config, records);
   const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>(config.noAllFilter ? "open" : "all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | string>(config.startFilter ?? (config.noAllFilter ? "open" : "all"));
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CaseRecord | "new" | null>(null);
   const router = useRouter();
@@ -185,11 +190,19 @@ function Inner({ config }: { config: CaseConfig }) {
     return { label: o, count: items.length, amount: items.reduce((a, r) => a + r.amount, 0) };
   }).filter((r) => r.count > 0).sort((a, b) => b.amount - a.amount) ?? [];
 
+  // Casos em aberto aparecem sempre, seja qual for o período (com o período, um caso de outro mês "desaparecia").
+  const openFilter = (key: string) => key === "open" || !!config.statuses.find((s) => s.key === key)?.open;
+  const matchesFilter = (r: CaseRecord, key: string) =>
+    key === "all" || (key === "open" ? statusOf(r.status).open && approvalOf(config, r) !== "pending" : key.startsWith("ap:") ? approvalOf(config, r) === key.slice(3) : key.startsWith("out:") ? outcomeOf(config, r) === key.slice(4) : r.status === key);
+  const inScope = (r: CaseRecord, key: string) => (config.startFilter && openFilter(key)) || inPeriod(r.date);
+  const countFor = (key: string) => records.filter((r) => inScope(r, key) && matchesFilter(r, key)).length;
+  const dueOf = (r: CaseRecord) => (config.deadlineField && typeof r[config.deadlineField] === "string" && r[config.deadlineField] ? String(r[config.deadlineField]) : "9999");
   const visible = records
-    .filter((r) => query.trim() !== "" || inPeriod(r.date))
-    .filter((r) => query.trim() !== "" || statusFilter === "all" || (statusFilter === "open" ? statusOf(r.status).open && approvalOf(config, r) !== "pending" : statusFilter.startsWith("ap:") ? approvalOf(config, r) === statusFilter.slice(3) : statusFilter.startsWith("out:") ? outcomeOf(config, r) === statusFilter.slice(4) : r.status === statusFilter))
+    .filter((r) => query.trim() !== "" || inScope(r, statusFilter))
+    .filter((r) => query.trim() !== "" || matchesFilter(r, statusFilter))
     .filter((r) => matchesSearch(r, query))
-    .sort((a, b) => b.date.localeCompare(a.date));
+    // Em aberto: o prazo mais próximo primeiro. Resto: mais recentes primeiro.
+    .sort((a, b) => (config.startFilter && openFilter(statusFilter) && !query.trim() ? dueOf(a).localeCompare(dueOf(b)) || b.date.localeCompare(a.date) : b.date.localeCompare(a.date)));
 
   const tableFields = config.fields.filter((f) => f.inTable);
   const unseen = config.approval ? unseenDecisions(records, log).length : 0;
@@ -199,6 +212,14 @@ function Inner({ config }: { config: CaseConfig }) {
     return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "EUR";
   })();
   const money = (n: number) => fmtCur(n, pageCur);
+  const guideEl = config.guide ? (
+    <details className="rounded-xl border border-border bg-card px-5 py-3 text-sm">
+      <summary className="cursor-pointer font-medium">Como tratar um {config.item}: passo a passo</summary>
+      <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-muted-foreground">
+        {config.guide.map((g) => <li key={g}>{g}</li>)}
+      </ol>
+    </details>
+  ) : null;
   const showReasons = !config.hideStats && reasons.length > 0;
 
   return (
@@ -213,13 +234,17 @@ function Inner({ config }: { config: CaseConfig }) {
           <h1 className="text-2xl font-semibold">{config.title}{config.storeOverview && <span className="text-muted-foreground"> · {storeName}</span>}</h1>
           <p className="text-muted-foreground">{config.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {config.kind === "chargebacks" && <ShopifySyncButton config={config} setRecords={setRecords} addLog={addLog} />}
           <PeriodSelect value={period} today={today} onChange={setPeriod} allowFuture />
           <button onClick={() => setEditing("new")} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
             <Plus className="size-4" /> {config.newLabel}
           </button>
         </div>
       </div>
+
+      {config.kind !== "chargebacks" && (<>
+      {guideEl}
 
       {config.outcomeStats && (() => {
         const won = records.filter((r) => (config.outcome ? outcomeOf(config, r) === "Ganha" : statusOf(r.status).won));
@@ -290,6 +315,7 @@ function Inner({ config }: { config: CaseConfig }) {
           </div>
         </div>
       )}
+      </>)}
 
       {editing && (
         <CaseForm
@@ -313,6 +339,7 @@ function Inner({ config }: { config: CaseConfig }) {
         />
       )}
 
+      {config.kind !== "chargebacks" ? (
       <section className={cn("grid grid-cols-1 gap-4", showReasons && "xl:grid-cols-[1fr_320px]")}>
         <div className="min-w-0 rounded-xl border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
@@ -327,12 +354,16 @@ function Inner({ config }: { config: CaseConfig }) {
               ].map((f) => (
                 <button key={f.key} onClick={() => setStatusFilter(f.key)} className={cn("rounded-md px-2.5 py-1", statusFilter === f.key ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>
                   {f.label}
+                  {config.startFilter && f.key !== "decisions" && (() => {
+                    const n = countFor(f.key);
+                    return n ? <span className={cn("ml-1.5 rounded-full px-1.5 text-xs tabular-nums", f.key === "needs_response" ? "bg-amber-500/20 text-amber-300" : "bg-muted-foreground/15")}>{n}</span> : null;
+                  })()}
                 </button>
               ))}
             </div>
             <label className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm">
               <Search className="size-4 text-muted-foreground" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cliente ou data (ex.: 03/12)" className="w-44 bg-transparent outline-none sm:w-56" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cliente, encomenda ou data (ex.: 03/12)" className="w-44 bg-transparent outline-none sm:w-56" />
             </label>
           </div>
           {statusFilter === "decisions" ? (
@@ -377,7 +408,7 @@ function Inner({ config }: { config: CaseConfig }) {
                         const overdue = (f.key === config.deadlineField && st.open && typeof v === "string" && v && v < today) || (f.key === "threat" && v === "Sim");
                         return (
                           <td key={f.key} className={cn("px-4 py-2.5", isNum(f.type) && "text-right tabular-nums", overdue && "text-red-400")}>
-                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : f.type === "money" ? fmtCur(Number(v), curOf(config, r)) : f.type === "percent" ? fmtPercent(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
+                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : f.key === config.deadlineField && st.open && typeof v === "string" ? <DueCell due={v} today={today} /> : f.type === "money" ? fmtCur(Number(v), curOf(config, r)) : f.type === "percent" ? fmtPercent(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
                           </td>
                         );
                       })}
@@ -428,6 +459,9 @@ function Inner({ config }: { config: CaseConfig }) {
           </div>
         )}
       </section>
+      ) : (
+        <ChargebacksBoard config={config} records={records} today={today} span={span} periodLabel={customLabel(span)} gross={gross} money={money} onOpen={openCase} onStatus={changeStatus} onNew={() => setEditing("new")} guide={guideEl} />
+      )}
     </div>
   );
 }
@@ -457,6 +491,8 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
       const v = initial?.[f.key];
       base[f.key] = v === null || v === undefined ? (initial ? "" : f.default ?? "") : isNum(f.type) ? String(v).replace(".", ",") : String(v);
     }
+    // Casos antigos sem o campo do valor: usa o valor que já estava guardado.
+    if (initial && config.amountFrom && !base[config.amountFrom] && initial.amount) base[config.amountFrom] = String(initial.amount).replace(".", ",");
     return base;
   });
   const withRefund = (p: Record<string, string>) => {
@@ -497,8 +533,8 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
       <h3 className="font-semibold">{initial ? `Editar ${config.item}` : config.newLabel}</h3>
       {!initial && config.amountFrom && !config.simpleForm && (
         <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
-          <p className="text-sm text-muted-foreground">Cola aqui a mensagem do caso (como enviarias no WhatsApp) e carrega em Preencher. Os campos que a plataforma reconhecer ficam preenchidos; confirma o resto.</p>
-          <textarea rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={"#GRACEWINDSOR1309\nOriginal order value: £50.92\nPartial refund (55%): £28.01"} className={inputCls} />
+          <p className="text-sm text-muted-foreground">{config.paste?.hint ?? "Cola aqui a mensagem do caso (como enviarias no WhatsApp) e carrega em Preencher. Os campos que a plataforma reconhecer ficam preenchidos; confirma o resto."}</p>
+          <textarea rows={config.paste ? 6 : 4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={config.paste?.placeholder ?? "#GRACEWINDSOR1309\nOriginal order value: £50.92\nPartial refund (55%): £28.01"} className={inputCls} />
           <button type="button" disabled={!paste.trim()} onClick={fillFromMessage} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50">Preencher a partir da mensagem</button>
         </div>
       )}
@@ -520,8 +556,38 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
           {g.name && <legend className="pr-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.name}</legend>}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {g.fields.map((f) => (
-          <Field key={f.key} label={f.type === "money" && config.currencyField ? `${f.label} (${sym})` : f.label} required={f.required} wide={f.type === "textarea"}>
-            {f.type === "select" ? (
+          <Field key={f.key} label={f.type === "money" && config.currencyField ? `${f.label} (${sym})` : f.label} required={f.required} wide={f.type === "textarea" || f.type === "checklist" || f.type === "offers"}>
+            {f.type === "offers" ? (
+              <OffersInput value={values[f.key]} onChange={(v) => set(f.key, v)} today={today} orderValue={parseNumber(values.orderValue ?? "")} cur={curOf(config, values)} />
+            ) : f.type === "checklist" ? (
+              <div className="flex flex-wrap gap-2">
+                {f.options?.map((o) => {
+                  const on = checkedOf(values[f.key]).includes(o);
+                  return (
+                    <button
+                      key={o}
+                      type="button"
+                      onClick={() => {
+                        const cur = checkedOf(values[f.key]);
+                        const next = f.options!.filter((x) => (x === o ? !on : cur.includes(x)));
+                        set(f.key, next.join(CHECK_SEP));
+                      }}
+                      className={cn("rounded-full border px-3 py-1 text-xs", on ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300" : "border-border text-muted-foreground hover:bg-muted")}
+                    >
+                      {on ? "✓ " : ""}{o}
+                    </button>
+                  );
+                })}
+                {config.kind === "chargebacks" && values.reason && (() => {
+                  const { missing } = missingEvidence(values);
+                  return (
+                    <p className={cn("w-full text-xs", missing.length ? "text-amber-300" : "text-emerald-400")}>
+                      {missing.length ? `Para "${values.reason}" faltam: ${missing.join(", ")}.` : `Todas as provas para "${values.reason}" estão reunidas.`}
+                    </p>
+                  );
+                })()}
+              </div>
+            ) : f.type === "select" ? (
               <select value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} className={inputCls}>
                 <option value="">Escolher…</option>
                 {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
@@ -593,18 +659,42 @@ export function CaseFields({ config, record, className, wide }: { config: CaseCo
       return <>{fmtPercent(Number(v))}{base > 0 && <span className="text-muted-foreground"> · {fmtCur((base * Number(v)) / 100, cur)} da encomenda</span>}</>;
     }
     if (f.type === "date") return dayShort(String(v));
+    if (f.type === "offers") return <OffersView offers={offersOf(v)} orderValue={typeof record.orderValue === "number" ? record.orderValue : null} cur={cur} />;
+    if (f.key === "trackingNumber")
+      return <a href={`https://t.17track.net/en#nums=${encodeURIComponent(String(v))}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">{String(v)} <ExternalLink className="size-3" /></a>;
+    if (f.type === "checklist") {
+      const on = checkedOf(v);
+      return (
+        <span className="flex flex-wrap gap-1.5">
+          {f.options?.map((o) => (
+            <span key={o} className={cn("rounded-full px-2 py-0.5 text-xs", on.includes(o) ? "bg-emerald-500/15 text-emerald-300" : "bg-muted text-muted-foreground line-through decoration-muted-foreground/40")}>{o}</span>
+          ))}
+        </span>
+      );
+    }
     if (f.type === "url") return <a href={String(v)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Abrir <ExternalLink className="size-3" /></a>;
     if (f.type === "email") return <a href={`mailto:${v}`} className="text-primary hover:underline">{String(v)}</a>;
     return <span className="whitespace-pre-wrap break-words">{String(v)}</span>;
   };
+  const insights = config.kind === "chargebacks" ? chargebackInsights(record, todayInLisbon(), (n) => fmtCur(n, cur)) : [];
   return (
     <div className={className}>
+      {insights.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Análise do caso</p>
+          <ul className="space-y-1.5 text-sm">
+            {insights.map((i) => (
+              <li key={i.text} className={cn("rounded-lg px-3 py-2", toneClass[i.tone])}>{i.text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {groupFields(config).map((g) => (
         <div key={g.name}>
           {g.name && <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{g.name}</p>}
           <dl className={cn("grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2", wide && "lg:grid-cols-4")}>
             {g.fields.map((f) => (
-              <div key={f.key} className={cn("min-w-0", f.type === "textarea" && "sm:col-span-2", f.type === "textarea" && wide && "lg:col-span-4")}>
+              <div key={f.key} className={cn("min-w-0", (f.type === "textarea" || f.type === "checklist" || f.type === "offers") && "sm:col-span-2", (f.type === "textarea" || f.type === "checklist" || f.type === "offers") && wide && "lg:col-span-4")}>
                 <dt className="text-muted-foreground">{f.label}</dt>
                 <dd className="mt-0.5">{show(f)}</dd>
               </div>
@@ -657,7 +747,7 @@ function Decisions({ config, records, log, query, onOpen }: { config: CaseConfig
   );
 }
 
-function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onDelete, onReopen }: {
+function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdit, onDelete, onReopen, docs }: {
   config: CaseConfig;
   record: CaseRecord;
   entries: CaseLogEntry[];
@@ -667,6 +757,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   onEdit: () => void;
   onDelete: () => void;
   onReopen: () => void;
+  docs?: React.ReactNode;
 }) {
   const [note, setNote] = useState("");
   const st = statusOf(record.status);
@@ -687,6 +778,12 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
             {config.amountLabel ?? "Valor"}: <span className="font-medium text-foreground">{fmtCur(record.amount, cur)}</span>
             {record.createdBy ? <> · registado por <span className="text-foreground">{String(record.createdBy)}</span></> : null}
           </p>
+          {config.kind === "chargebacks" && (() => {
+            const step = nextStep(record, todayInLisbon());
+            return step ? (
+              <p className={cn("mt-3 rounded-lg px-3 py-2 text-sm", toneClass[step.tone])}><span className="font-semibold">Próximo passo:</span> {step.text}</p>
+            ) : null;
+          })()}
         </div>
         <div className="flex items-center gap-2">
           {outcomeOf(config, record) && (
@@ -714,7 +811,10 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
         </div>
       </div>
       <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
-        <CaseFields config={config} record={record} className="min-w-0 space-y-5" />
+        <div className="min-w-0 space-y-6">
+          {docs}
+          <CaseFields config={config} record={record} className="min-w-0 space-y-5" />
+        </div>
         <div className="min-w-0 lg:border-l lg:border-border lg:pl-6">
           {config.approval ? (
             <>
@@ -849,6 +949,31 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
             addLog("status", `Estado: ${statusOf(record.status).label} → ${statusOf(next).label}${outcomeNote(config, { ...record, status: next })}`);
           }}
           onNote={(text) => addLog("note", text)}
+          docs={config.kind === "chargebacks" ? (
+            <CaseDocuments
+              config={config}
+              record={record}
+              username={username}
+              readOnly={isLocked(config, record)}
+              onSave={(documents, text) => {
+                setRecords((prev) => prev.map((p) => (p.id === id ? { ...p, documents } : p)));
+                addLog("edited", text);
+              }}
+              onFill={(text) => {
+                const found = parseMessage(text, config);
+                setRecords((prev) => prev.map((p) => {
+                  if (p.id !== id) return p;
+                  const next: CaseRecord = { ...p };
+                  for (const f of config.fields) {
+                    const v = found[f.key];
+                    if (!v || (next[f.key] !== null && next[f.key] !== undefined && next[f.key] !== "")) continue;
+                    next[f.key] = isNum(f.type) ? parseNumber(v) : v;
+                  }
+                  return next;
+                }));
+              }}
+            />
+          ) : undefined}
           onEdit={() => setEditing(true)}
           onReopen={async () => {
             const reason = await askText({
@@ -878,7 +1003,7 @@ function CaseInner({ config, id }: { config: CaseConfig; id: string }) {
 }
 
 /** Lê uma mensagem como as do WhatsApp (#ENCOMENDA, £valor, 55%…) e devolve os campos reconhecidos. */
-function parseMessage(text: string, config: CaseConfig): Record<string, string> {
+export function parseMessage(text: string, config: CaseConfig): Record<string, string> {
   const out: Record<string, string> = {};
   const has = (key: string) => config.fields.some((f) => f.key === key);
   const option = (key: string, wanted: string[]) => {
@@ -928,6 +1053,77 @@ function parseMessage(text: string, config: CaseConfig): Record<string, string> 
   if (typ) out.type = typ;
   if (refundAsked && !partial && out.orderValue) out.refundPct = "100";
 
+  if (config.kind === "chargebacks") {
+    // O leitor dos chargebacks trata de tudo; do genérico só ficam os campos que existem nos chargebacks
+    // (o "total" genérico apanhava o "Total debit" e as % das ofertas viravam "refundPct").
+    const keep = Object.fromEntries(Object.entries(out).filter(([k]) => k !== "orderValue" && k !== "notes" && has(k)));
+    return { ...keep, ...parseChargeback(text, config) };
+  }
   if (has("notes")) out.notes = text.trim();
   return out;
+}
+
+const answerTone: Record<string, Tone> = { Aceitou: "good", Recusou: "bad", Contraproposta: "warning", "Sem resposta": "neutral" };
+
+/** Lista das ofertas feitas ao cliente (data, %, valor, resposta). */
+function OffersInput({ value, onChange, today, orderValue, cur }: { value: string; onChange: (v: string) => void; today: string; orderValue: number | null; cur: string }) {
+  const list = offersOf(value);
+  const update = (i: number, patch: Partial<Offer>) => onChange(offersToString(list.map((o, j) => (j === i ? { ...o, ...patch } : o))));
+  const num = (raw: string) => (raw.trim() === "" ? null : parseNumber(raw));
+  return (
+    <div className="space-y-2">
+      {list.length === 0 && <p className="text-xs text-muted-foreground">Sem ofertas registadas. Colar o histórico de emails preenche-as sozinho.</p>}
+      {list.map((o, i) => {
+        const v = offerValue(o, orderValue);
+        return (
+          <div key={i} className="grid grid-cols-2 items-center gap-2 sm:grid-cols-[150px_90px_110px_160px_1fr_auto]">
+            <input type="date" value={o.date} onChange={(e) => update(i, { date: e.target.value })} className={inputCls} />
+            <input inputMode="decimal" value={o.pct ?? ""} onChange={(e) => update(i, { pct: num(e.target.value) })} placeholder="%" className={inputCls} />
+            <input inputMode="decimal" value={o.amount ?? ""} onChange={(e) => update(i, { amount: num(e.target.value) })} placeholder={v != null ? fmtCur(v, cur) : "Valor"} className={inputCls} />
+            <select value={o.answer} onChange={(e) => update(i, { answer: e.target.value })} className={inputCls}>
+              {OFFER_ANSWERS.map((a) => <option key={a}>{a}</option>)}
+            </select>
+            <input value={o.note ?? ""} onChange={(e) => update(i, { note: e.target.value })} placeholder="Nota (ex.: cliente propôs £17,47)" className={inputCls} />
+            <button type="button" onClick={() => onChange(offersToString(list.filter((_, j) => j !== i)))} className="rounded-lg p-2 text-muted-foreground hover:bg-muted" aria-label="Apagar oferta"><Trash2 className="size-4" /></button>
+          </div>
+        );
+      })}
+      <button type="button" onClick={() => onChange(offersToString([...list, { date: today, pct: null, amount: null, answer: "Sem resposta" }]))} className="flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-muted">
+        <Plus className="size-4" /> Adicionar oferta
+      </button>
+    </div>
+  );
+}
+
+function OffersView({ offers, orderValue, cur }: { offers: Offer[]; orderValue: number | null; cur: string }) {
+  if (!offers.length) return <span className="text-muted-foreground/50">—</span>;
+  return (
+    <table className="mt-1 w-full max-w-xl text-sm">
+      <tbody>
+        {offers.map((o, i) => {
+          const v = offerValue(o, orderValue);
+          return (
+            <tr key={i} className="border-b border-border last:border-0">
+              <td className="py-1.5 pr-3 whitespace-nowrap">{o.date ? dayShort(o.date) : "—"}</td>
+              <td className="py-1.5 pr-3 tabular-nums">{o.pct != null ? `${o.pct}%` : ""}{v != null ? `${o.pct != null ? " · " : ""}${fmtCur(v, cur)}` : ""}</td>
+              <td className="py-1.5 pr-3"><span className={cn("rounded-md px-2 py-0.5 text-xs", toneClass[answerTone[o.answer] ?? "neutral"])}>{o.answer}</span></td>
+              <td className="py-1.5 text-muted-foreground">{o.note}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+
+/** Prazo na lista: data e quantos dias faltam (a vermelho se passou, a amarelo nos últimos 3 dias). */
+function DueCell({ due, today }: { due: string; today: string }) {
+  const left = Math.round((new Date(`${due}T12:00:00Z`).getTime() - new Date(`${today}T12:00:00Z`).getTime()) / 86400000);
+  const label = left < 0 ? `passou há ${-left} d` : left === 0 ? "hoje" : `faltam ${left} d`;
+  return (
+    <span className="whitespace-nowrap">
+      {dayShort(due)} <span className={cn("ml-1 rounded px-1.5 py-0.5 text-xs", left < 0 ? "bg-red-500/15 text-red-400" : left <= 3 ? "bg-amber-500/15 text-amber-300" : "bg-muted text-muted-foreground")}>{label}</span>
+    </span>
+  );
 }

@@ -25,7 +25,7 @@ export type ShopifyLinkRow = {
   pending?: boolean;
 };
 
-export const SCOPES = "read_orders,read_reports";
+export const SCOPES = "read_orders,read_reports,read_shopify_payments_disputes";
 
 /** Valores da Shopify de um dia (só os campos que a ligação preenche). */
 export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; atc?: number | null; cogs?: number | null };
@@ -105,7 +105,7 @@ export function tokenColumns(t: TokenResponse) {
 }
 
 /** Token para a API: o token antigo (shpat_…) ou um token de 24 h pedido com as credenciais da app. */
-async function accessToken(link: ShopifyLinkRow, db: SupabaseClient): Promise<string> {
+export async function accessToken(link: ShopifyLinkRow, db: SupabaseClient): Promise<string> {
   if (link.pending) throw new ShopifyError("Falta autorizar a app na Shopify (botão \"Autorizar na Shopify\").");
   const secret = decrypt(link.secret_enc);
   if (!link.client_id) return secret;
@@ -141,9 +141,9 @@ async function accessToken(link: ShopifyLinkRow, db: SupabaseClient): Promise<st
   return body.access_token;
 }
 
-type Gql = <T>(query: string, variables?: Record<string, unknown>) => Promise<T>;
+export type Gql = <T>(query: string, variables?: Record<string, unknown>) => Promise<T>;
 
-function client(shop: string, token: string): Gql {
+export function client(shop: string, token: string): Gql {
   return async <T,>(query: string, variables?: Record<string, unknown>) => {
     // Segurança: esta ligação só lê. Qualquer mutation é recusada antes de sair do servidor.
     if (/^\s*mutation\b/i.test(query)) throw new Error("Só são permitidas leituras.");

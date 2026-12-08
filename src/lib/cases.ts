@@ -5,7 +5,7 @@ export type Tone = "neutral" | "warning" | "good" | "bad";
 export type CaseField = {
   key: string;
   label: string;
-  type: "text" | "email" | "money" | "percent" | "date" | "select" | "url" | "textarea";
+  type: "text" | "email" | "money" | "percent" | "date" | "select" | "url" | "textarea" | "checklist" | "offers";
   options?: string[];
   required?: boolean;
   inTable?: boolean;
@@ -63,7 +63,17 @@ export type CaseConfig = {
   storeOverview?: boolean;
   /** Esconder os resumos (cartões no topo e repartição por motivo). */
   hideStats?: boolean;
+  /** Separador com que a lista abre (por omissão "Todos"). */
+  startFilter?: string;
+  /** Passos do processo, mostrados num guia que se abre no topo da página. */
+  guide?: string[];
+  /** Texto e exemplo da caixa "colar" no formulário de um caso novo. */
+  paste?: { hint: string; placeholder: string };
 };
+
+/** Separador dos itens marcados num campo "checklist" (guardado como texto). */
+export const CHECK_SEP = " | ";
+export const checkedOf = (v: unknown) => (typeof v === "string" && v ? v.split(CHECK_SEP) : []);
 
 export type CaseRecord = {
   id: string;
@@ -133,6 +143,10 @@ const CUSTOMER = "Cliente e encomenda";
 const REQUEST = "Pedido";
 const CASE = "Caso";
 const RESOLUTION = "Resolução";
+const CHARGEBACK = "Chargeback";
+const EVIDENCE = "Provas";
+const DATES = "Datas";
+const OFFERS = "Ofertas ao cliente";
 
 export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
   refunds: {
@@ -190,21 +204,62 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     feeField: "fee",
     rateLabel: "Taxa de chargeback",
     winRate: true,
+    amountLabel: "Valor em disputa",
+    startFilter: "open",
+    guide: [
+      "Novo chargeback: abre a pasta do caso na Drive, copia o texto dos PDFs (motivo oficial, encomenda, histórico de emails) e cola tudo na caixa de cima. Carrega em Preencher.",
+      "Confirma o motivo, o valor em disputa e o prazo para provas (\"Automatic submission\" no Shopify). Cola o link da pasta da Drive.",
+      "Na ficha do caso, a caixa \"Próximo passo\" diz o que falta. Reúne as provas que faltam para o motivo e marca-as em \"Provas reunidas\".",
+      "Envia as provas no Shopify e muda o estado para \"Provas enviadas\".",
+      "Quando o banco decidir, muda o estado para Ganho ou Perdido. Usa as notas do histórico para registar contactos e decisões.",
+    ],
+    amountFrom: "disputedAmount",
+    currencyField: "currency",
+    paste: {
+      hint: "Abre os PDFs do caso na Drive (Official Chargeback Reason, Order Confirmation/Details, Email History…), copia o texto de cada um (Ctrl+A, Ctrl+C) e cola tudo aqui, um a seguir ao outro. Carrega em Preencher: encomenda, cliente, motivo, valores, datas, tracking, ofertas feitas e provas reunidas ficam preenchidos; confirma o resto.",
+      placeholder: "Order #GRACEWINDSOR1409\nCustomer Rita Moore\nOfficial reason Product not received\nOpened 25 November 2026\nDisputed amount £29.95 GBP\nFee £8.32 GBP\nAutomatic submission 9 December 2026, 11:00 PM\nPayment method Visa ending in 5373",
+    },
     fields: [
-      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234" },
-      { key: "platform", label: "Plataforma", type: "select", inTable: true, options: platforms },
+      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#GRACEWINDSOR1234", group: CUSTOMER },
+      { key: "customer", label: "Cliente", type: "text", inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
+      { key: "email", label: "Email do cliente", type: "email", placeholder: "cliente@email.com", group: CUSTOMER },
+      { key: "paymentMethod", label: "Método de pagamento", type: "text", placeholder: "Visa terminado em 5373", group: CUSTOMER },
+      { key: "product", label: "Produto", type: "text", placeholder: "Produto · variante", group: CUSTOMER },
+      { key: "orderValue", label: "Valor da encomenda", type: "money", placeholder: "0,00", group: CUSTOMER },
+      { key: "orderDate", label: "Data da encomenda", type: "date", group: DATES },
+      { key: "fulfilledAt", label: "Data de envio", type: "date", group: DATES },
+      { key: "deliveredAt", label: "Entregue em (tracking)", type: "date", group: DATES },
+      { key: "firstContact", label: "1.º contacto do cliente", type: "date", group: DATES },
+      { key: "platform", label: "Plataforma", type: "select", options: platforms, default: "Shopify Payments", group: CHARGEBACK },
+      { key: "type", label: "Tipo", type: "select", options: ["Chargeback", "Pedido de informação"], default: "Chargeback", group: CHARGEBACK },
       {
-        key: "reason", label: "Motivo", type: "select", required: true, inTable: true,
-        options: ["Fraude", "Produto não recebido", "Não corresponde à descrição", "Cobrança duplicada", "Subscrição cancelada", "Não reconhecido", "Outro"],
+        key: "reason", label: "Motivo", type: "select", required: true, inTable: true, group: CHARGEBACK,
+        options: ["Produto não recebido", "Fraude", "Não reconhecido", "Não corresponde à descrição", "Produto não aceitável", "Cobrança duplicada", "Crédito não processado", "Subscrição cancelada", "Outro"],
       },
-      { key: "fee", label: "Taxa de chargeback", type: "money", inTable: true, placeholder: "15" },
-      { key: "dueDate", label: "Prazo para provas", type: "date", inTable: true },
-      { key: "tracking", label: "Tracking / provas", type: "url", placeholder: "Link do tracking ou das provas" },
-      { key: "notes", label: "Notas", type: "textarea" },
+      { key: "currency", label: "Moeda", type: "select", required: true, options: CURRENCIES, default: "GBP", group: CHARGEBACK },
+      { key: "disputedAmount", label: "Valor em disputa", type: "money", required: true, placeholder: "0,00", group: CHARGEBACK },
+      { key: "fee", label: "Taxa de chargeback", type: "money", placeholder: "8,32", group: CHARGEBACK },
+      { key: "dueDate", label: "Prazo para provas", type: "date", inTable: true, group: CHARGEBACK },
+      { key: "claim", label: "O que o cliente alega", type: "textarea", placeholder: "Ex.: diz que não recebeu a encomenda e que contactou a loja sem resposta.", group: CHARGEBACK },
+      {
+        key: "response", label: "Resposta escolhida", type: "select", group: EVIDENCE,
+        options: ["Produto entregue ao cliente", "Compra autorizada pelo cliente", "Produto corresponde à descrição", "Reembolso já feito", "Sem direito a reembolso / cancelamento", "Aceitar o chargeback"],
+      },
+      { key: "carrier", label: "Transportadora", type: "text", placeholder: "YunExpress, 4PX…", group: EVIDENCE },
+      { key: "trackingNumber", label: "Nº de tracking", type: "text", placeholder: "4PX3003355909315CN", group: EVIDENCE },
+      { key: "tracking", label: "Pasta do caso na Drive", type: "url", placeholder: "Link da pasta #GRACEWINDSOR… na Drive", group: EVIDENCE },
+      {
+        key: "evidence", label: "Provas reunidas", type: "checklist", group: EVIDENCE,
+        options: ["Motivo oficial do chargeback", "Encomenda e pagamento", "Envio e tracking", "Emails com o cliente", "Fotos / anexos do cliente", "Página / descrição do produto", "Política de devoluções", "Ofertas ao cliente", "Autorização do pagamento / fraude"],
+      },
+      { key: "offers", label: "Ofertas feitas ao cliente", type: "offers", group: OFFERS },
+      { key: "notes", label: "Notas", type: "textarea", group: EVIDENCE },
     ],
     statuses: [
-      { key: "needs_response", label: "Precisa de resposta", tone: "warning", open: true },
+      { key: "needs_response", label: "Precisa de resposta", tone: "bad", open: true },
+      { key: "gathering", label: "A reunir provas", tone: "warning", open: true },
       { key: "submitted", label: "Provas enviadas", tone: "neutral", open: true },
+      { key: "under_review", label: "Em análise no banco", tone: "warning", open: true },
       { key: "won", label: "Ganho", tone: "good", open: false, won: true },
       { key: "lost", label: "Perdido", tone: "bad", open: false, lost: true },
       { key: "accepted", label: "Aceite", tone: "bad", open: false, lost: true },
