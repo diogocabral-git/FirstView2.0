@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/server";
-import { decrypt, encrypt, sign, testShopify, type ShopifyLinkRow } from "@/lib/shopify-sync";
+import { decrypt, requestToken, sign, testShopify, tokenColumns, type ShopifyLinkRow } from "@/lib/shopify-sync";
 
 // Volta da Shopify depois de a pessoa autorizar a app (só leitura) na loja.
 // Confirma a assinatura da Shopify e o "state" que nós próprios assinámos, e guarda o token encriptado.
@@ -41,22 +41,18 @@ export async function GET(request: Request) {
   const message = [...params.entries()].filter(([k]) => k !== "hmac").sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("&");
   if (!safeEqual(createHmac("sha256", secret).update(message).digest("hex"), hmac)) return back(request, "erro-assinatura");
 
-  const res = await fetch(`https://${link.shop_domain}/admin/oauth/access_token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ client_id: link.client_id, client_secret: secret, code }),
-    signal: AbortSignal.timeout(20_000),
-  });
-  const body = (await res.json().catch(() => ({}))) as { access_token?: string; scope?: string };
-  if (!res.ok || !body.access_token) return back(request, "erro-token");
+  // Tokens que expiram (obrigatório nas apps novas): 1 hora + refresh token de 90 dias.
+  const r = await requestToken(link.shop_domain, { client_id: link.client_id, client_secret: secret, code, expiring: "1" });
+  if (!r.ok) return back(request, "erro-token");
   // Só aceitamos permissões de leitura.
-  if (body.scope && body.scope.split(",").some((s) => s.trim().startsWith("write_"))) return back(request, "erro-permissoes");
+  if (r.token.scope && r.token.scope.split(",").some((s) => s.trim().startsWith("write_"))) return back(request, "erro-permissoes");
 
+  const cols = tokenColumns(r.token);
   const where = { owner_id: link.owner_id, store_id: link.store_id };
-  await db.from("shopify_links").update({ token_enc: encrypt(body.access_token), token_expires_at: null, pending: false, auth_mode: "oauth", last_error: null })
+  await db.from("shopify_links").update({ ...cols, pending: false, auth_mode: "oauth", last_error: null })
     .eq("owner_id", where.owner_id).eq("store_id", where.store_id);
   try {
-    const info = await testShopify({ ...link, token_enc: encrypt(body.access_token), pending: false, auth_mode: "oauth" }, db);
+    const info = await testShopify({ ...link, ...cols, pending: false, auth_mode: "oauth" }, db);
     await db.from("shopify_links").update({ currency: info.currencyCode, timezone: info.ianaTimezone }).eq("owner_id", where.owner_id).eq("store_id", where.store_id);
   } catch {
     return back(request, "erro-teste");

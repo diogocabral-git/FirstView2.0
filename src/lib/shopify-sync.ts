@@ -20,6 +20,8 @@ export type ShopifyLinkRow = {
   last_synced_at: string | null;
   last_error: string | null;
   auth_mode?: "credentials" | "oauth" | "token";
+  refresh_enc?: string | null;
+  refresh_expires_at?: string | null;
   pending?: boolean;
 };
 
@@ -73,15 +75,48 @@ export class ShopifyError extends Error {
   }
 }
 
+export type TokenResponse = { access_token: string; expires_in?: number; refresh_token?: string; refresh_token_expires_in?: number; scope?: string };
+
+/** Pede um token à Shopify (código de autorização ou refresh). */
+export async function requestToken(shop: string, params: Record<string, string>): Promise<{ ok: true; token: TokenResponse } | { ok: false; error: string }> {
+  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as Partial<TokenResponse> & { error?: string; error_description?: string };
+  if (!res.ok || !body.access_token) {
+    const error = body.error_description || body.error || `erro ${res.status}`;
+    console.error("shopify token", shop, res.status, error);
+    return { ok: false, error };
+  }
+  return { ok: true, token: body as TokenResponse };
+}
+
+/** Colunas a gravar depois de receber um token. */
+export function tokenColumns(t: TokenResponse) {
+  const at = (s?: number) => (s ? new Date(Date.now() + s * 1000).toISOString() : null);
+  return {
+    token_enc: encrypt(t.access_token),
+    token_expires_at: at(t.expires_in),
+    ...(t.refresh_token ? { refresh_enc: encrypt(t.refresh_token), refresh_expires_at: at(t.refresh_token_expires_in) } : {}),
+  };
+}
+
 /** Token para a API: o token antigo (shpat_…) ou um token de 24 h pedido com as credenciais da app. */
 async function accessToken(link: ShopifyLinkRow, db: SupabaseClient): Promise<string> {
   if (link.pending) throw new ShopifyError("Falta autorizar a app na Shopify (botão \"Autorizar na Shopify\").");
   const secret = decrypt(link.secret_enc);
   if (!link.client_id) return secret;
-  // Autorização por link: o token da Shopify não expira.
+  // Autorização por link: token de 1 hora, renovado com o refresh token (válido 90 dias, renova-se a cada uso).
   if (link.auth_mode === "oauth") {
-    if (!link.token_enc) throw new ShopifyError("Falta autorizar a app na Shopify.");
-    return decrypt(link.token_enc);
+    if (link.token_enc && link.token_expires_at && new Date(link.token_expires_at).getTime() > Date.now() + 5 * 60_000) return decrypt(link.token_enc);
+    if (!link.refresh_enc) throw new ShopifyError("Falta autorizar a app na Shopify outra vez.");
+    const r = await requestToken(link.shop_domain, { client_id: link.client_id, client_secret: secret, grant_type: "refresh_token", refresh_token: decrypt(link.refresh_enc) });
+    if (!r.ok) throw new ShopifyError(`A autorização da Shopify expirou (${r.error}). Volta a autorizar a app.`);
+    await db.from("shopify_links").update(tokenColumns(r.token)).eq("owner_id", link.owner_id).eq("store_id", link.store_id);
+    return r.token.access_token;
   }
   if (link.token_enc && link.token_expires_at && new Date(link.token_expires_at).getTime() > Date.now() + 5 * 60_000) {
     return decrypt(link.token_enc);

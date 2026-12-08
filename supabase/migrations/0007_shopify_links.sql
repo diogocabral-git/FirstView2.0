@@ -10,6 +10,8 @@ create table if not exists public.shopify_links (
   secret_enc text not null,          -- client secret ou token, encriptado (AES-GCM)
   token_enc text,                    -- token temporário (24 h), encriptado
   token_expires_at timestamptz,
+  refresh_enc text,                  -- refresh token (autorização por link), encriptado
+  refresh_expires_at timestamptz,
   currency text,
   timezone text,
   last_synced_at timestamptz,
