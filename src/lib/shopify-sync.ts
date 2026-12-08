@@ -348,6 +348,47 @@ type OrdersPage = { orders: { pageInfo: { hasNextPage: boolean; endCursor: strin
  * por unidade, como no Product Feed). Os produtos encontram-se pelo handle ou, sem ele, pelo nome.
  * Devolve null se a loja ainda não tiver custos no Product Feed.
  */
+/** Reembolsos reais: dinheiro devolvido a clientes, no dia do reembolso (fuso da loja).
+ * Edições e cancelamentos sem dinheiro devolvido (reembolsos de 0) não contam. */
+async function refundsByDay(gql: Gql, from: string, to: string, timezone: string) {
+  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const since = new Date(Date.parse(`${from}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  type Page = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { test: boolean; refunds: { createdAt: string; totalRefundedSet: { shopMoney: { amount: string } } | null }[] }[] } };
+  const out = new Map<string, number>();
+  let after: string | null = null;
+  let retries = 0;
+  for (let page = 0; page < 400; page++) {
+    let data: Page;
+    try {
+      data = await gql<Page>(`query($q: String!, $after: String) {
+        orders(first: 100, after: $after, query: $q, sortKey: UPDATED_AT) {
+          pageInfo { hasNextPage endCursor }
+          nodes { test refunds(first: 20) { createdAt totalRefundedSet { shopMoney { amount } } } }
+        } }`, { q: `updated_at:>=${since}`, after });
+    } catch (e) {
+      if (/throttl/i.test(e instanceof Error ? e.message : "") && retries++ < 20) {
+        await sleep(2000);
+        page--;
+        continue;
+      }
+      throw e;
+    }
+    for (const o of data.orders.nodes) {
+      if (o.test) continue;
+      for (const r of o.refunds ?? []) {
+        const amount = num(r.totalRefundedSet?.shopMoney.amount);
+        if (amount <= 0) continue;
+        const date = fmt.format(new Date(r.createdAt));
+        if (date < from || date > to) continue;
+        out.set(date, round2((out.get(date) ?? 0) + amount));
+      }
+    }
+    if (!data.orders.pageInfo.hasNextPage) break;
+    after = data.orders.pageInfo.endCursor;
+  }
+  return out;
+}
+
 async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow, from: string, to: string, timezone: string): Promise<CogsResult | null> {
   const { data } = await db.from("user_data").select("key, value").eq("user_id", link.owner_id)
     .in("key", ["cogs", "costs", "site"].map((k) => feedKey(link.store_id, k)));
@@ -436,6 +477,16 @@ export async function fetchShopifyDays(link: ShopifyLinkRow, db: SupabaseClient,
     sales = await salesFromOrders(gql, from, to, timezone);
   }
   const sessions = await sessionsFromReports(gql, from, to).catch(() => null);
+  // Reembolsos = só o dinheiro devolvido a clientes (não edições de encomendas).
+  const refunds = await refundsByDay(gql, from, to, timezone).catch((e) => {
+    console.error("shopify refunds", link.shop_domain, e instanceof Error ? e.message : e);
+    return null;
+  });
+  if (refunds) for (const date of eachDay(from, to)) {
+    const d = sales.get(date);
+    if (d) d.reversals = refunds.get(date) ?? 0;
+    else if (refunds.has(date)) sales.set(date, { date, gross: 0, discounts: 0, reversals: refunds.get(date)!, orders: 0 });
+  }
 
   const days = eachDay(from, to).map((date) => ({
     ...(sales.get(date) ?? { date, gross: 0, discounts: 0, reversals: 0, orders: 0 }),

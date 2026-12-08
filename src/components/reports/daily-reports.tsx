@@ -129,7 +129,6 @@ function DailyReportsInner() {
           </Section>
           <Section title="Métricas">
             <Stat label="ATC" value={v(fmtPct(psDay?.atc))} />
-            <Stat label="Checkout" value={v(fmtPct(psDay?.checkout))} />
             <Stat label="CVR" value={v(fmtPct(psDay ? cvrOf(psDay) : null))} />
           </Section>
           </div>
