@@ -344,8 +344,6 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
           <ShopifyLink
             storeId={activeStore}
             storeName={storeName}
-            from={span.from}
-            to={span.to}
             returned={shopifyResult}
             onClose={() => setShowShopify(false)}
             onSynced={() => setFilter("all")}

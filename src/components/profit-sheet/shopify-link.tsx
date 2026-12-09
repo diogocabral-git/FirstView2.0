@@ -5,7 +5,7 @@ import { Loader2, RefreshCw, ShieldCheck, Store, Trash2, X } from "lucide-react"
 import { cn } from "@/lib/utils";
 import { blankMonth, monthStorageKey, type DayInput } from "@/lib/profit-sheet";
 import { readStore, writeStore } from "@/lib/store";
-import { addDays, todayInLisbon } from "@/lib/dates";
+import { addDays } from "@/lib/dates";
 
 // Ligação só de leitura à Shopify: preenche receita bruta, descontos, reembolsos, encomendas e sessões.
 // As credenciais vão direto para o servidor e ficam encriptadas; o browser nunca as volta a ver.
@@ -53,8 +53,8 @@ const RETURNED: Record<string, string> = {
   "erro-assinatura": "A resposta da Shopify não confirmou. Verifica se o Client secret está certo.",
 };
 
-export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, onSynced }: {
-  storeId: string; storeName: string; from: string; to: string; returned?: string | null; onClose: () => void; onSynced: (from: string, to: string) => void;
+export function ShopifyLink({ storeId, storeName, returned, onClose, onSynced }: {
+  storeId: string; storeName: string; returned?: string | null; onClose: () => void; onSynced: (from: string, to: string) => void;
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -104,18 +104,36 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
     await load();
   });
 
+  // Atualiza todos os dias, do primeiro com dados até ontem, um mês de cada vez.
   const sync = () => run("sync", async () => {
-    const r = await call<{ from: string; to: string; days: SyncedDay[]; source: "reports" | "orders"; sessions: boolean; converted: string | null; cogs: { days: number; missing: string[] } | null }>(
-      "/api/shopify/sync", { method: "POST", body: JSON.stringify({ store: storeId, from, to }) },
-    );
-    applyShopifyDays(r.days);
+    const plan = await call<{ from: string; to: string }>("/api/shopify/sync", { method: "POST", body: JSON.stringify({ store: storeId, plan: true }) });
+    type Res = { from: string; to: string; days: SyncedDay[]; source: "reports" | "orders"; sessions: boolean; converted: string | null; cogs: { days: number; missing: string[] } | null };
+    const chunks: { from: string; to: string }[] = [];
+    for (let start = plan.from; start <= plan.to; ) {
+      const monthEnd = addDays(`${addDays(`${start.slice(0, 7)}-28`, 4).slice(0, 7)}-01`, -1);
+      const end = monthEnd < plan.to ? monthEnd : plan.to;
+      chunks.push({ from: start, to: end });
+      start = addDays(end, 1);
+    }
+    let r: Res | null = null;
+    const missing = new Set<string>();
+    let total = 0;
+    for (const [i, c] of chunks.entries()) {
+      setDone(`A sincronizar ${fmtDay(c.from)} a ${fmtDay(c.to)} (${i + 1} de ${chunks.length})…`);
+      r = await call<Res>("/api/shopify/sync", { method: "POST", body: JSON.stringify({ store: storeId, ...c }) });
+      applyShopifyDays(r.days);
+      total += r.days.length;
+      r.cogs?.missing.forEach((m) => missing.add(m));
+    }
+    if (!r) return;
+    r = { ...r, from: plan.from, cogs: r.cogs ? { ...r.cogs, missing: [...missing].sort() } : null };
     const notes = [
       !r.cogs ? "COGS não preenchido (ainda não há custos no Product Feed)" : r.cogs.missing.length ? `COGS sem custo para: ${r.cogs.missing.slice(0, 5).join(", ")}${r.cogs.missing.length > 5 ? ` e mais ${r.cogs.missing.length - 5}` : ""}` : null,
       r.converted ? `valores convertidos de ${r.converted} para EUR ao câmbio de cada dia (BCE)` : null,
       r.source === "orders" ? "valores calculados a partir das encomendas (a app não tem acesso aos relatórios)" : null,
       r.sessions ? null : "sem sessões (falta a permissão read_reports)",
     ].filter(Boolean);
-    setDone(`${r.days.length} dias atualizados (${fmtDay(r.from)} a ${fmtDay(r.to)})${notes.length ? ` · ${notes.join(" · ")}` : ""}.`);
+    setDone(`${total} dias atualizados (${fmtDay(r.from)} a ${fmtDay(r.to)})${notes.length ? ` · ${notes.join(" · ")}` : ""}.`);
     onSynced(r.from, r.to);
     await load();
   });
@@ -127,7 +145,6 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
   });
 
   const link = status?.link;
-  const yesterday = addDays(todayInLisbon(), -1);
   const input = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
 
   return (
@@ -184,7 +201,7 @@ export function ShopifyLink({ storeId, storeName, from, to, returned, onClose, o
             {link.lastError && <p className="mt-1 text-sm text-red-400">Último erro: {link.lastError}</p>}
           </div>
           <button onClick={sync} disabled={!!busy} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">
-            <RefreshCw className={cn("size-3.5", busy === "sync" && "animate-spin")} /> Sincronizar {fmtDay(from)} a {fmtDay(to < yesterday ? to : yesterday)}
+            <RefreshCw className={cn("size-3.5", busy === "sync" && "animate-spin")} /> Sincronizar todos os dias
           </button>
           {status.canManage && (
             <button aria-label="Desligar a Shopify" onClick={disconnect} disabled={!!busy} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button>
