@@ -97,6 +97,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   const [editing, setEditing] = useState<Collection | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showSheets, setShowSheets] = useState(false);
+  const [productQuery, setProductQuery] = useState("");
   const [sheetList] = useStore<CostSheet[]>(SHEETS_KEY, noSheetList);
   const sheetCount = sheetList.length;
 
@@ -167,10 +168,12 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
 
   if (open) {
     const list = itemsOf(open);
+    const q = productQuery.trim().toLowerCase();
+    const shownItems = q ? list.filter((i) => i.title.toLowerCase().includes(q) || i.key.toLowerCase().includes(q)) : list;
     const real = open.id !== ALL_PRODUCTS && !open.fromSite;
     return (
       <div className="space-y-4">
-        <button onClick={() => { setOpenId(null); setConfirmDelete(false); setEditing(null); }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <button onClick={() => { setOpenId(null); setConfirmDelete(false); setEditing(null); setProductQuery(""); }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-4" /> Coleções
         </button>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -238,6 +241,18 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
           <span className="text-xs text-muted-foreground">Para não contar com o IVA, deixa os dois em &quot;Sem IVA&quot;.</span>
         </div>
 
+        <div className="relative max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={productQuery}
+            onChange={(e) => setProductQuery(e.target.value)}
+            placeholder="Procurar produto pelo nome"
+            aria-label="Procurar produto"
+            className="w-full rounded-lg border border-border bg-card py-2 pl-9 pr-3 text-sm outline-none focus:border-primary"
+          />
+          {q && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{shownItems.length} de {list.length}</span>}
+        </div>
+
         <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full min-w-[1000px] text-sm">
             <thead className="text-muted-foreground">
@@ -253,6 +268,11 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
               </tr>
             </thead>
             <tbody>
+              {list.length > 0 && shownItems.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">Nenhum produto com &quot;{productQuery.trim()}&quot; no nome.</td>
+                </tr>
+              )}
               {list.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
@@ -260,7 +280,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
                   </td>
                 </tr>
               )}
-              {list.map((i) => {
+              {shownItems.map((i) => {
                 const cost = cogs[i.key];
                 const extra = costs[i.key] ?? {};
                 const fee = txFee(i.price, feePlan);
