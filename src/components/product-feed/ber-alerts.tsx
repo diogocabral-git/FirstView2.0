@@ -262,7 +262,14 @@ function StoreSection({ data, filter }: { data: StoreBer; filter: "all" | Side }
                             ) : (
                               <span className="flex size-8 shrink-0 items-center justify-center rounded bg-muted"><ImageOff className="size-3.5 text-muted-foreground" /></span>
                             )}
-                            <span className="line-clamp-2">{r.item.title}</span>
+                            <a
+                              href={`/product-feed?${new URLSearchParams({ produto: r.item.title }).toString()}#loja`}
+                              onClick={() => setActiveStore(data.store.id)}
+                              className="line-clamp-2 hover:text-primary hover:underline"
+                              title="Abrir no Product Feed"
+                            >
+                              {r.item.title}
+                            </a>
                           </div>
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(r.item.price ?? 0)}</td>

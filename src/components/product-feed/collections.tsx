@@ -93,11 +93,21 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
       else cur[field] = v;
       return { ...prev, [key]: cur };
     });
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Vindo do aviso "COGS em falta" da Profit Sheet: ?sem-cogs=Produto A|Produto B&dia=2026-12-05
+  const [missingFrom] = useState(() => {
+    if (typeof window === "undefined") return null;
+    const sp = new URLSearchParams(window.location.search);
+    const names = (sp.get("sem-cogs") ?? "").split("|").map((n) => n.trim()).filter(Boolean);
+    return names.length ? { names, day: sp.get("dia") } : null;
+  });
+  // Vindo dos Alertas BER: ?produto=Nome → abre "Todos os produtos" já pesquisado.
+  const [fromProduct] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("produto") ?? ""));
+  const [missingFilter, setMissingFilter] = useState(missingFrom);
+  const [openId, setOpenId] = useState<string | null>(missingFrom || fromProduct ? ALL_PRODUCTS : null);
   const [editing, setEditing] = useState<Collection | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showSheets, setShowSheets] = useState(false);
-  const [productQuery, setProductQuery] = useState("");
+  const [productQuery, setProductQuery] = useState(fromProduct);
   const [sheetList] = useStore<CostSheet[]>(SHEETS_KEY, noSheetList);
   const sheetCount = sheetList.length;
 
@@ -169,11 +179,14 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   if (open) {
     const list = itemsOf(open);
     const q = productQuery.trim().toLowerCase();
-    const shownItems = q ? list.filter((i) => i.title.toLowerCase().includes(q) || i.key.toLowerCase().includes(q)) : list;
+    const wanted = missingFilter && open.id === ALL_PRODUCTS ? new Set(missingFilter.names.map((n) => n.toLowerCase().replace(/\s+/g, " ").trim())) : null;
+    const byMissing = wanted ? list.filter((i) => wanted.has(i.title.toLowerCase().replace(/\s+/g, " ").trim())) : list;
+    const shownItems = q ? byMissing.filter((i) => i.title.toLowerCase().includes(q) || i.key.toLowerCase().includes(q)) : byMissing;
+    const notInFeed = wanted ? [...wanted].filter((n) => !list.some((i) => i.title.toLowerCase().replace(/\s+/g, " ").trim() === n)) : [];
     const real = open.id !== ALL_PRODUCTS && !open.fromSite;
     return (
       <div className="space-y-4">
-        <button onClick={() => { setOpenId(null); setConfirmDelete(false); setEditing(null); setProductQuery(""); }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <button onClick={() => { setOpenId(null); setConfirmDelete(false); setEditing(null); setProductQuery(""); setMissingFilter(null); }} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-4" /> Coleções
         </button>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -240,6 +253,22 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
           )}
           <span className="text-xs text-muted-foreground">Para não contar com o IVA, deixa os dois em &quot;Sem IVA&quot;.</span>
         </div>
+
+        {wanted && missingFilter && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
+            <div>
+              <p className="font-medium text-amber-300">
+                {missingFilter.names.length === 1 ? "1 produto vendido" : `${missingFilter.names.length} produtos vendidos`}
+                {missingFilter.day ? ` a ${new Date(`${missingFilter.day}T12:00:00Z`).toLocaleDateString("pt-PT")}` : ""} sem Custo do COG
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Preenche o Custo do COG e carrega em Sincronizar na Profit Sheet para o COGS desse dia ficar completo.
+                {notInFeed.length > 0 && ` Não estão nesta lista (o nome na encomenda é diferente do da loja): ${notInFeed.join(", ")}.`}
+              </p>
+            </div>
+            <button onClick={() => setMissingFilter(null)} className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-muted">Ver todos os produtos</button>
+          </div>
+        )}
 
         <div className="relative max-w-md">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
