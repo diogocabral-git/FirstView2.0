@@ -12,7 +12,7 @@ const activeFallback = () => "main";
 /** Páginas com dados comuns a todas as lojas: aí o seletor não aparece. */
 const SHARED_PAGES = ["/competitors", "/brands", "/tasks", "/users", "/approvals", "/disputes/horas", "/research", "/research-results"];
 /** Páginas onde não há vista "Todas as lojas" (os dados são sempre de uma loja). */
-const NO_COMBINED = ["/product-feed", "/ber-alerts"];
+const NO_COMBINED = ["/product-feed", "/ber-alerts", "/learning-sheet"];
 const subscribeHash = (cb: () => void) => {
   window.addEventListener("hashchange", cb);
   const timer = window.setInterval(cb, 300);

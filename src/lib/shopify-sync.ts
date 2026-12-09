@@ -754,3 +754,26 @@ export async function fetchRefundDetails(link: ShopifyLinkRow, db: SupabaseClien
     `query($q: String!) { ordersCount(query: $q, limit: null) { count } }`, { q: `created_at:>=${from} created_at:<=${to}` })).catch(() => null);
   return { refunds: out, currency: (shop.shop.currencyCode ?? "EUR").toUpperCase(), orders: count?.ordersCount?.count ?? null };
 }
+
+export type ProductCountrySale = { title: string; country: string; sales: number; orders: number; units: number };
+
+/** Vendas líquidas por produto e país de faturação num período (relatórios da Shopify, só leitura). */
+export async function fetchProductSalesByCountry(link: ShopifyLinkRow, db: SupabaseClient, from: string, to: string) {
+  const gql = client(link.shop_domain, await accessToken(link, db));
+  const shop = await gql<{ shop: { currencyCode: string } }>(`{ shop { currencyCode } }`);
+  let rows: Record<string, string | number | null>[] = [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rows = await shopifyQl(gql, `FROM sales SHOW net_sales, orders, net_items_sold GROUP BY product_title, billing_country SINCE ${from} UNTIL ${to} ORDER BY net_sales DESC LIMIT 5000`);
+      break;
+    } catch (e) {
+      if (!/throttl/i.test(e instanceof Error ? e.message : "") || attempt >= 10) throw e;
+      await sleep(2000);
+    }
+  }
+  const sales: ProductCountrySale[] = rows
+    .filter((r) => r.product_title)
+    .map((r) => ({ title: String(r.product_title), country: String(r.billing_country || "Sem país"), sales: round2(num(r.net_sales)), orders: num(r.orders), units: num(r.net_items_sold) }))
+    .filter((r) => r.sales > 0 || r.units > 0);
+  return { sales, currency: (shop.shop.currencyCode ?? "EUR").toUpperCase() };
+}
