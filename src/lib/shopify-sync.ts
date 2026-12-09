@@ -749,5 +749,8 @@ export async function fetchRefundDetails(link: ShopifyLinkRow, db: SupabaseClien
     }
   }
   out.sort((a, b) => b.date.localeCompare(a.date) || b.order.localeCompare(a.order));
-  return { refunds: out, currency: (shop.shop.currencyCode ?? "EUR").toUpperCase() };
+  // Total de encomendas feitas no período (para comparar com o nº de reembolsos).
+  const count = await retry(() => gql<{ ordersCount: { count: number } | null }>(
+    `query($q: String!) { ordersCount(query: $q, limit: null) { count } }`, { q: `created_at:>=${from} created_at:<=${to}` })).catch(() => null);
+  return { refunds: out, currency: (shop.shop.currencyCode ?? "EUR").toUpperCase(), orders: count?.ordersCount?.count ?? null };
 }

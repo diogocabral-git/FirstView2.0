@@ -17,7 +17,7 @@ const tooltipStyle = { background: "var(--card)", border: "1px solid var(--borde
 const axisTick = { fill: "var(--muted-foreground)", fontSize: 12 };
 const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
 
-type Res = { refunds: RefundDetail[]; currency: string | null; linked: boolean; error?: string };
+type Res = { refunds: RefundDetail[]; currency: string | null; orders?: number | null; linked: boolean; error?: string };
 type Group = { label: string; value: number; count: number };
 
 /** Motivo do reembolso, lido da nota escrita na Shopify. */
@@ -116,7 +116,9 @@ export function ShopRefunds({ from, to }: { from: string; to: string }) {
     <div className="space-y-6">
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Total reembolsado" value={money(total)} sub={orderValue ? `${fmtPercent(Math.round((total / orderValue) * 1000) / 10)} do valor dessas encomendas` : "sem reembolsos"} />
-        <Stat label="Reembolsos" value={String(list.length)} sub={`em ${orders} encomenda${orders === 1 ? "" : "s"}`} />
+        <Stat label="Reembolsos" value={String(list.length)} sub={res.orders != null
+          ? `de ${res.orders} encomendas no período${res.orders ? ` · ${fmtPercent(Math.round((orders / res.orders) * 1000) / 10)}` : ""}`
+          : `em ${orders} encomenda${orders === 1 ? "" : "s"}`} />
         <Stat label="Reembolso médio" value={list.length ? money(total / list.length) : "—"} sub={partial.length ? `parciais: ${fmtPercent(Math.round(avgPartial * 10) / 10)} da encomenda, em média` : "por reembolso"} />
         <Stat label="Totais vs parciais" value={`${full.length} · ${partial.length}`} sub={`${money(full.reduce((a, r) => a + r.amount, 0))} em totais · ${money(partial.reduce((a, r) => a + r.amount, 0))} em parciais`} />
       </section>
