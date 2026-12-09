@@ -45,7 +45,7 @@ export type CaseConfig = {
   currencyField?: string;
   /** Aprovação do valor de reembolso (campo à parte do estado do caso): a partir de `threshold`% de
    *  reembolso o caso vai sozinho para as Aprovações, onde só o dono aprova ou recusa. */
-  approval?: { field: string; threshold: number };
+  approval?: { field: string; threshold: number; inclusive?: boolean };
   /** Estados antigos convertidos para o modelo atual (estado + aprovação). */
   legacy?: Record<string, { status: string; approval?: ApprovalState; set?: Record<string, string> }>;
   /** Resultado automático ao concluir: reembolso igual ou acima de `lostAtPct`% conta como perdida,
@@ -116,7 +116,7 @@ export const approvalOf = (config: CaseConfig, r: CaseRecord): ApprovalState | n
   const v = r[config.approval.field];
   if (v === "pending" || v === "approved" || v === "rejected") return v;
   // Abaixo do limite não precisa de autorização: fica aprovado sozinho.
-  return typeof r.refundPct === "number" && r.refundPct < config.approval.threshold ? "approved" : null;
+  return typeof r.refundPct === "number" && autoApproved(config.approval, r.refundPct) ? "approved" : null;
 };
 
 /** Converte registos guardados com estados antigos. Devolve null se nada mudou. */
@@ -275,7 +275,8 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     amountLabel: "Valor da encomenda",
     amountFrom: "orderValue",
     currencyField: "currency",
-    approval: { field: "approvalStatus", threshold: 30 },
+    // A agente decide sozinha até 50% de reembolso (inclusive); acima disso vai para as Aprovações.
+    approval: { field: "approvalStatus", threshold: 50, inclusive: true },
     legacy: {
       awaiting_approval: { status: "open", approval: "pending" },
       approved: { status: "open", approval: "approved" },
@@ -320,3 +321,8 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     ],
   },
 };
+
+/** Reembolso que não precisa de aprovação: abaixo do limite (ou até ao limite, se `inclusive`). */
+export function autoApproved(ap: { threshold: number; inclusive?: boolean }, pct: number) {
+  return ap.inclusive ? pct <= ap.threshold : pct < ap.threshold;
+}

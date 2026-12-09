@@ -13,7 +13,7 @@ import { ShopifySyncButton } from "@/components/cases/shopify-disputes-sync";
 import { addDays, dayShort, todayInLisbon } from "@/lib/dates";
 import { getDays, getFeeSettings } from "@/lib/data";
 import { sumDays } from "@/lib/profit-sheet";
-import { APPROVAL_STATES, CHECK_SEP, checkedOf, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
+import { APPROVAL_STATES, autoApproved, CHECK_SEP, checkedOf, approvalOf, isLocked, reopenPending, outcomeOf, refundPctOf, caseConfigs, logKey, migrateRecords, type CaseConfig, type CaseLog, type CaseLogEntry, type CaseRecord, type Tone } from "@/lib/cases";
 import { OFFER_ANSWERS, chargebackInsights, nextStep, missingEvidence, offerValue, offersOf, offersToString, parseChargeback, type Offer } from "@/lib/chargebacks";
 import { useAuthorName } from "@/lib/supabase/use-username";
 import { askConfirm, askText, showNotice } from "@/components/ui/dialog";
@@ -51,12 +51,12 @@ function applyThreshold(config: CaseConfig, rec: CaseRecord, prev: CaseRecord | 
     rec[ap.field] = null;
     return null;
   }
-  if (pct < ap.threshold) {
+  if (autoApproved(ap, pct)) {
     rec[ap.field] = "approved";
-    return `Aprovado automaticamente: reembolso de ${fmtPercent(pct)} (abaixo de ${ap.threshold}%)`;
+    return `Aprovado automaticamente: reembolso de ${fmtPercent(pct)} (${ap.inclusive ? "até" : "abaixo de"} ${ap.threshold}%)`;
   }
   rec[ap.field] = "pending";
-  return `Enviado para aprovação: reembolso de ${fmtPercent(pct)} (igual ou acima de ${ap.threshold}%)`;
+  return `Enviado para aprovação: reembolso de ${fmtPercent(pct)} (${ap.inclusive ? "acima de" : "igual ou acima de"} ${ap.threshold}%)`;
 }
 
 /** Converte uma vez os casos guardados com estados antigos. */
@@ -515,9 +515,9 @@ function CaseForm({ config, initial, today, onSave, onCancel }: {
   };
   const groups = groupFields(config);
   const pctNow = parseNumber(values.refundPct ?? "");
-  const goesToApproval = !!config.approval && pctNow !== null && pctNow >= config.approval.threshold;
+  const goesToApproval = !!config.approval && pctNow !== null && !autoApproved(config.approval, pctNow);
   // Aprovado depois de guardar: abaixo do limite fica aprovado; acima, só se já estava aprovado e a % não mudou.
-  const formApproved = !!config.approval && pctNow !== null && (pctNow < config.approval.threshold || (initial?.refundPct === pctNow && initial !== null && approvalOf(config, initial) === "approved"));
+  const formApproved = !!config.approval && pctNow !== null && (autoApproved(config.approval, pctNow) || (initial?.refundPct === pctNow && initial !== null && approvalOf(config, initial) === "approved"));
   const sym = SYMBOL[curOf(config, values)] ?? "€";
   const amount = parseNumber(config.amountFrom ? values[config.amountFrom] ?? "" : values.amount);
   const missing = config.fields.filter((f) => f.required && !values[f.key]?.trim());
