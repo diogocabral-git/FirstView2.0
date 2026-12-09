@@ -49,6 +49,8 @@ export type CaseDocument = {
   /** Tipo de prova (as mesmas opções de "Provas reunidas"). */
   category: string;
   url?: string;
+  /** Ficheiro carregado do computador (guardado no Supabase Storage, bucket privado). */
+  file?: { path: string; name: string; size: number; type: string };
   /** Texto do documento (colado do PDF), para ler sem sair da plataforma. */
   text?: string;
   notes?: string;
