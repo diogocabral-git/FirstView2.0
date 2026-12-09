@@ -138,6 +138,11 @@ function Analytics({ today }: { today: string }) {
   }, [tick, range, custom, today, refundWindow]);
 
   const { cur, prev, months } = data;
+  const hasPrev = prev.totals.days > 0;
+  // Breakeven ROAS: o ROAS em que o lucro é 0 (receita líquida a dividir pelo que sobra depois dos outros custos).
+  const otherCosts = cur.totals.netRev - cur.totals.profit - cur.totals.adSpend;
+  const beRoas = cur.totals.adSpend > 0 && cur.totals.netRev - otherCosts > 0 ? cur.totals.netRev / (cur.totals.netRev - otherCosts) : null;
+  const signed = (n: number) => `${n > 0 ? "+" : ""}${fmtMoney(n)}`;
   const pct = (a: number | null, b: number | null) => (a === null || b === null || !b ? null : ((a - b) / Math.abs(b)) * 100);
 
   const withData = months.filter((mm) => mm.days > 0);
@@ -179,10 +184,10 @@ function Analytics({ today }: { today: string }) {
       </div>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi label="Receita líquida" value={fmtMoney(cur.totals.netRev)} delta={pct(cur.totals.netRev, prev.totals.netRev)} sub={`${fmtMoney(cur.totals.netRev - prev.totals.netRev)} ${data.r.label}`} />
-        <Kpi label="ROAS" value={fmtX(cur.totals.roas)} delta={pct(cur.totals.roas, prev.totals.roas)} sub={`${fmtMoney(cur.totals.adSpend)} em anúncios`} />
-        <Kpi label="Lucro" value={fmtMoney(cur.totals.profit)} delta={pct(cur.totals.profit, prev.totals.profit)} sub={`${fmtMoney(cur.totals.profit - prev.totals.profit)} ${data.r.label}`} />
-        <Kpi label="Margem" value={fmtPct(cur.totals.margin)} delta={cur.totals.margin !== null && prev.totals.margin !== null ? cur.totals.margin - prev.totals.margin : null} unit="pp" sub="lucro sobre a receita líquida" />
+        <Kpi label="Receita líquida" value={fmtMoney(cur.totals.netRev)} tone={hasPrev ? toneOf(cur.totals.netRev - prev.totals.netRev, 0, 0) : undefined} delta={hasPrev ? pct(cur.totals.netRev, prev.totals.netRev) : null} sub={hasPrev ? `${signed(cur.totals.netRev - prev.totals.netRev)} ${data.r.label}` : "sem dados no período anterior"} />
+        <Kpi label="ROAS" value={fmtX(cur.totals.roas)} tone={beRoas === null || cur.totals.roas === null ? undefined : toneOf(cur.totals.roas, beRoas * 1.15, beRoas)} delta={hasPrev ? pct(cur.totals.roas, prev.totals.roas) : null} sub={`${fmtMoney(cur.totals.adSpend)} em anúncios${beRoas !== null ? ` · breakeven ${fmtX(beRoas)}` : ""}`} />
+        <Kpi label="Lucro" value={fmtMoney(cur.totals.profit)} tone={cur.totals.days ? toneOf(cur.totals.profit, 0.01, 0) : undefined} delta={hasPrev ? pct(cur.totals.profit, prev.totals.profit) : null} sub={hasPrev ? `${signed(cur.totals.profit - prev.totals.profit)} ${data.r.label}` : "sem dados no período anterior"} />
+        <Kpi label="Margem" value={fmtPct(cur.totals.margin)} tone={cur.totals.margin === null ? undefined : toneOf(cur.totals.margin, 15, 0)} delta={hasPrev && cur.totals.margin !== null && prev.totals.margin !== null ? cur.totals.margin - prev.totals.margin : null} unit="pp" sub="lucro sobre a receita líquida · ideal 15% ou mais" />
       </section>
 
       <section className="grid gap-4 xl:grid-cols-[1fr_380px]">
@@ -191,14 +196,16 @@ function Analytics({ today }: { today: string }) {
             <div>
               <p className="text-sm text-muted-foreground">{metricLabel} · 12 meses</p>
               <p className="mt-1 text-3xl font-semibold tabular-nums">{fmtMoney(thisMonth[metric])}</p>
-              {lastMonth && (
-                <p className="text-sm text-muted-foreground">
-                  {(() => {
-                    const d = pct(thisMonth[metric], lastMonth[metric]);
-                    return d === null ? "" : `${d > 0 ? "+" : ""}${d.toFixed(1).replace(".", ",")}% ${thisMonth.label} vs mês anterior (até agora)`;
-                  })()}
-                </p>
-              )}
+              {lastMonth && (() => {
+                  const d = pct(thisMonth[metric], lastMonth[metric]);
+                  // Nos COGS, subir é mau; na receita e no lucro, subir é bom.
+                  const good = d === null ? null : metric === "cogs" ? d <= 0 : d >= 0;
+                  return d === null ? null : (
+                    <p className="text-sm text-muted-foreground">
+                      <span className={good ? "text-emerald-400" : "text-red-400"}>{d > 0 ? "+" : ""}{d.toFixed(1).replace(".", ",")}%</span> {thisMonth.label} vs mês anterior (até agora)
+                    </p>
+                  );
+                })()}
             </div>
             <select value={metric} onChange={(e) => setMetric(e.target.value as typeof metric)} className="rounded-lg border border-border bg-background px-3 py-1.5 text-sm">
               <option value="netRev">Receita líquida</option>
@@ -235,7 +242,9 @@ function Analytics({ today }: { today: string }) {
             <span className="text-xs text-muted-foreground">últimos 30 dias</span>
           </div>
           <p className="mt-3 text-3xl font-semibold tabular-nums">{fmtMoney(costTotal)}</p>
-          <p className="text-sm text-muted-foreground">{l30.netRev ? fmtPct((costTotal / l30.netRev) * 100) : "—"} da receita líquida</p>
+          <p className="text-sm text-muted-foreground">
+            <span className={l30.netRev ? TONE_TEXT[toneOf(-(costTotal / l30.netRev) * 100, -75, -90)] : undefined}>{l30.netRev ? fmtPct((costTotal / l30.netRev) * 100) : "—"}</span> da receita líquida
+          </p>
           <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-muted">
             {costRows.map((c, i) => (
               <div key={c.label} style={{ width: `${costTotal ? (c.value / costTotal) * 100 : 0}%`, background: CATEGORY_COLORS[i] }} className="border-r-2 border-card last:border-0" />
@@ -269,7 +278,7 @@ function Analytics({ today }: { today: string }) {
               ))}
             </div>
           </div>
-          <p className="mt-3 text-3xl font-semibold tabular-nums">{fmtPct(refundRate)}</p>
+          <p className={cn("mt-3 text-3xl font-semibold tabular-nums", refundRate !== null && TONE_TEXT[toneOf(-refundRate, -5, -10)])}>{fmtPct(refundRate)}</p>
           <p className="text-sm text-muted-foreground">da receita bruta foi reembolsada · {fmtMoney(rw.reversals)}</p>
           <p className="mt-4 text-xs text-muted-foreground">Valor reembolsado por semana</p>
           <div className="mt-1 h-36">
@@ -366,12 +375,24 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Kpi({ label, value, delta, sub, unit = "%" }: { label: string; value: string; delta: number | null; sub: string; unit?: "%" | "pp" }) {
+type Tone = "good" | "warn" | "bad";
+const TONE_TEXT: Record<Tone, string> = { good: "text-emerald-400", warn: "text-amber-400", bad: "text-red-400" };
+const TONE_BORDER: Record<Tone, string> = { good: "border-t-emerald-500", warn: "border-t-amber-500", bad: "border-t-red-500" };
+const TONE_LABEL: Record<Tone, string> = { good: "Bom", warn: "Atenção", bad: "Mau" };
+/** Verde a partir de `good`, amarelo entre `bad` e `good`, vermelho abaixo de `bad`. */
+function toneOf(v: number, good: number, bad: number): Tone {
+  return v >= good ? "good" : v >= bad ? "warn" : "bad";
+}
+
+function Kpi({ label, value, delta, sub, unit = "%", tone }: { label: string; value: string; delta: number | null; sub: string; unit?: "%" | "pp"; tone?: Tone }) {
   return (
-    <Card>
-      <p className="text-sm text-muted-foreground">{label}</p>
+    <Card className={cn(tone && "border-t-4", tone && TONE_BORDER[tone])}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">{label}</p>
+        {tone && <span className={cn("flex items-center gap-1 text-xs font-medium", TONE_TEXT[tone])}><span className="size-1.5 rounded-full bg-current" />{TONE_LABEL[tone]}</span>}
+      </div>
       <div className="mt-2 flex items-baseline gap-2">
-        <span className="text-3xl font-semibold tabular-nums">{value}</span>
+        <span className={cn("text-3xl font-semibold tabular-nums", tone && TONE_TEXT[tone])}>{value}</span>
         {delta !== null && Number.isFinite(delta) && (
           <span className={cn("rounded px-1.5 py-0.5 text-xs font-medium", delta >= 0 ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400")}>
             {delta > 0 ? "+" : ""}{delta.toFixed(1).replace(".", ",")}{unit === "pp" ? " pp" : "%"}
