@@ -18,7 +18,7 @@ const axisTick = { fill: "var(--muted-foreground)", fontSize: 12 };
 const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
 
 type Res = { refunds: RefundDetail[]; currency: string | null; orders?: number | null; linked: boolean; error?: string };
-type Group = { label: string; value: number; count: number };
+export type Group = { label: string; value: number; count: number };
 
 /** Motivo do reembolso, lido da nota escrita na Shopify. */
 export function reasonOf(note: string) {
@@ -35,7 +35,7 @@ export function reasonOf(note: string) {
   return "Outro";
 }
 
-function group(entries: { label: string; value: number; key: string }[]): Group[] {
+export function group(entries: { label: string; value: number; key: string }[]): Group[] {
   const m = new Map<string, Group & { keys: Set<string> }>();
   for (const e of entries) {
     const g = m.get(e.label) ?? { label: e.label, value: 0, count: 0, keys: new Set<string>() };
@@ -203,7 +203,7 @@ export function ShopRefunds({ from, to }: { from: string; to: string }) {
 const Notice = ({ children }: { children: React.ReactNode }) => <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">{children}</div>;
 const Empty = () => <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">Sem reembolsos neste período.</div>;
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+export function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
     <div className="rounded-xl border border-border bg-card p-5">
       <div className="text-sm text-muted-foreground">{label}</div>
@@ -213,7 +213,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
   );
 }
 
-function Card({ title, className, children }: { title: string; className?: string; children: React.ReactNode }) {
+export function Card({ title, className, children }: { title: string; className?: string; children: React.ReactNode }) {
   return (
     <div className={cn("rounded-xl border border-border bg-card p-5", className)}>
       <div className="mb-4 font-medium">{title}</div>
@@ -222,12 +222,12 @@ function Card({ title, className, children }: { title: string; className?: strin
   );
 }
 
-function HBars({ data, money }: { data: Group[]; money: (n: number) => string }) {
+export function HBars({ data, money, noun = "reembolso" }: { data: Group[]; money: (n: number) => string; noun?: string }) {
   const max = Math.max(...data.map((d) => d.value), 1);
   return (
     <ul className="space-y-3">
       {data.map((d) => (
-        <li key={d.label} title={`${d.label}: ${money(d.value)} em ${d.count} reembolso${d.count === 1 ? "" : "s"}`}>
+        <li key={d.label} title={`${d.label}: ${money(d.value)} em ${d.count} ${noun}${d.count === 1 ? "" : "s"}`}>
           <div className="mb-1 flex justify-between gap-2 text-sm">
             <span className="truncate">{d.label}</span>
             <span className="shrink-0 tabular-nums text-muted-foreground"><span className="font-medium text-foreground">{money(d.value)}</span> · {d.count}</span>

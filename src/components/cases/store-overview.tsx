@@ -8,7 +8,6 @@ import { readStoreFor, setActiveStore, STORES_KEY, useStore, useStoreTick, type 
 import { FEED_SETTINGS_KEY, defaultFeedSettings, type FeedSettings } from "@/lib/product-feed";
 import { approvalOf, caseConfigs, logKey, outcomeOf, type CaseConfig, type CaseLog, type CaseRecord } from "@/lib/cases";
 import { goHash, fmtCur, fmtPercent, curOf, unseenDecisions } from "@/components/cases/case-tracker";
-import { concludedRows, type Row } from "@/components/cases/refunds-report";
 import { todayInLisbon } from "@/lib/dates";
 
 const defaultStores = (): Store[] => [{ id: "main", name: "A minha loja" }];
@@ -169,41 +168,42 @@ export function StoreOverview({ config }: { config: CaseConfig }) {
     />;
 }
 
-/** Primeiro ecrã dos reembolsos: um cartão por loja com o resumo das disputas concluídas. */
+/** Primeiro ecrã dos reembolsos: um cartão por loja com o resumo dos chargebacks. */
 export function RefundsStores() {
   const { tick, stores } = useStores();
-  const config = caseConfigs.disputes;
+  const config = caseConfigs.chargebacks;
   const month = todayInLisbon().slice(0, 7);
   const cards = useMemo<CardData[]>(() => {
     void tick;
     return stores.map((store) => {
       const records = readStoreFor<CaseRecord[]>(config.storageKey, store.id, noCases);
-      const rows = concludedRows(records, readStoreFor<CaseLog>(logKey(config), store.id, noLog));
       const counts = new Map<string, number>();
-      for (const x of rows) counts.set(curOf(config, x.r), (counts.get(curOf(config, x.r)) ?? 0) + 1);
+      for (const r of records) counts.set(curOf(config, r), (counts.get(curOf(config, r)) ?? 0) + 1);
       const cur = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "GBP";
-      const sum = (list: Row[], f: (x: Row) => number) => list.reduce((a, x) => a + f(x), 0);
-      const thisMonth = rows.filter((x) => x.concludedAt.startsWith(month));
-      const won = rows.filter((x) => x.outcome === "Ganha").length;
-      const avg = rows.length ? sum(rows, (x) => x.pct) / rows.length : 0;
+      const st = (r: CaseRecord) => config.statuses.find((s) => s.key === r.status);
+      const won = records.filter((r) => st(r)?.won).length;
+      const lost = records.filter((r) => st(r)?.lost).length;
+      const open = records.filter((r) => st(r)?.open !== false);
+      const thisMonth = records.filter((r) => r.date.startsWith(month));
+      const sum = (list: CaseRecord[]) => list.reduce((a, r) => a + r.amount, 0);
       const feed = readStoreFor<FeedSettings>(FEED_SETTINGS_KEY, store.id, feedDefaults);
       return {
         store,
         domain: storeDomain(store.id, feed.storeUrl),
-        bigLabel: "Total reembolsado",
-        big: fmtCur(sum(rows, (x) => x.refunded), cur),
-        sub: `${fmtCur(sum(thisMonth, (x) => x.refunded), cur)} este mês`,
+        bigLabel: "Chargebacks",
+        big: String(records.length),
+        sub: `${thisMonth.length} este mês · ${fmtCur(sum(thisMonth), cur)} em disputa`,
         cells: [
-          { label: "Concluídas", value: String(rows.length) },
-          { label: "Ganhas", value: String(won), tone: won ? "success" : undefined },
-          { label: "Perdidas", value: String(rows.length - won), tone: rows.length - won ? "destructive" : undefined },
-          { label: "% média", value: rows.length ? fmtPercent(Math.round(avg * 10) / 10) : "—" },
-          { label: "Valor salvo", value: fmtCur(sum(rows, (x) => x.kept), cur) },
+          { label: "Em aberto", value: String(open.length), tone: open.length ? "warning" : undefined },
+          { label: "Ganhos", value: String(won), tone: won ? "success" : undefined },
+          { label: "Perdidos", value: String(lost), tone: lost ? "destructive" : undefined },
+          { label: "Taxa de vitória", value: won + lost ? fmtPercent(Math.round((won / (won + lost)) * 1000) / 10) : "—" },
+          { label: "Em disputa", value: fmtCur(sum(open), cur) },
         ],
       };
     });
   }, [tick, stores, config, month]);
-  return <StoreCards title="Reembolsos" subtitle="Escolha uma loja para ver o resumo das disputas concluídas." cta="Ver reembolsos" cards={cards} />;
+  return <StoreCards title="Reembolsos" subtitle="Escolha uma loja para ver os reembolsos da Shopify e os chargebacks." cta="Ver reembolsos" cards={cards} />;
 }
 
 const TONE = { warning: "text-amber-400", primary: "text-primary", success: "text-emerald-400", destructive: "text-red-400" } as const;
