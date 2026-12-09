@@ -18,6 +18,8 @@ export type DayInput = {
   atc: number | null; // add-to-cart rate (%)
   checkout: number | null; // checkout rate (%)
   cvr: number | null; // conversion rate (%)
+  /** Produtos vendidos nesse dia sem custo no Product Feed (o COGS fica incompleto). */
+  cogsMissing?: string[];
   /** Só na vista "Todas as lojas": valores já calculados com as taxas de cada loja. */
   fixed?: { metaAgency: number; googleAgency: number; cashback: number };
   note: string;

@@ -28,7 +28,7 @@ export type ShopifyLinkRow = {
 export const SCOPES = "read_orders,read_reports,read_shopify_payments_disputes";
 
 /** Valores da Shopify de um dia (só os campos que a ligação preenche). */
-export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; atc?: number | null; aov?: number | null; cogs?: number | null };
+export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; atc?: number | null; aov?: number | null; cogs?: number | null; cogsMissing?: string[] };
 
 // ---------- encriptação das credenciais ----------
 
@@ -339,12 +339,12 @@ const feedKey = (storeId: string, k: string) => (storeId === "main" ? `fv.v2.fee
 const normTitle = (t: string) => t.toLowerCase().replace(/\s+/g, " ").replace(/[–—]/g, "-").trim();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export type CogsDay = { cogs: number; units: number; missingUnits: number };
+export type CogsDay = { cogs: number; units: number; missingUnits: number; missing: Set<string> };
 export type CogsResult = { byDay: Map<string, CogsDay>; missing: string[] };
 
 type OrdersPage = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: {
   createdAt: string; test: boolean; cancelledAt: string | null;
-  lineItems: { nodes: { title: string; quantity: number; product?: { handle: string } | null }[] };
+  lineItems: { nodes: { title: string; quantity: number; currentQuantity?: number | null; product?: { handle: string } | null }[] };
 }[] } };
 
 /**
@@ -424,7 +424,7 @@ async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow
     const query = `query($q: String!, $after: String) {
       orders(first: 25, after: $after, query: $q, sortKey: CREATED_AT) {
         pageInfo { hasNextPage endCursor }
-        nodes { createdAt test cancelledAt lineItems(first: 25) { nodes { title quantity ${withProduct ? "product { handle }" : ""} } } }
+        nodes { createdAt test cancelledAt lineItems(first: 25) { nodes { title quantity currentQuantity ${withProduct ? "product { handle }" : ""} } } }
       } }`;
     let res: OrdersPage;
     try {
@@ -448,15 +448,19 @@ async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow
       if (o.test || o.cancelledAt) continue;
       const date = fmt.format(new Date(o.createdAt));
       if (date < from || date > to) continue;
-      const d = byDay.get(date) ?? { cogs: 0, units: 0, missingUnits: 0 };
+      const d = byDay.get(date) ?? { cogs: 0, units: 0, missingUnits: 0, missing: new Set<string>() };
       for (const li of o.lineItems.nodes) {
+        // Quantidade atual: produtos tirados ou trocados por edição da encomenda não contam.
+        const qty = li.currentQuantity ?? li.quantity;
+        if (qty <= 0) continue;
         const handle = li.product?.handle ?? byTitle.get(normTitle(li.title));
         const cost = unitCost(handle);
-        d.units += li.quantity;
+        d.units += qty;
         if (cost === null) {
-          d.missingUnits += li.quantity;
+          d.missingUnits += qty;
+          d.missing.add(li.title);
           missing.add(li.title);
-        } else d.cogs = round2(d.cogs + cost * li.quantity);
+        } else d.cogs = round2(d.cogs + cost * qty);
       }
       byDay.set(date, d);
     }
@@ -516,7 +520,10 @@ export async function fetchShopifyDays(link: ShopifyLinkRow, db: SupabaseClient,
     console.error("shopify cogs", link.shop_domain, e instanceof Error ? e.message : e);
     return null;
   });
-  if (cogs) out = out.map((d) => ({ ...d, cogs: cogs.byDay.get(d.date)?.cogs ?? 0 }));
+  if (cogs) out = out.map((d) => {
+    const c = cogs.byDay.get(d.date);
+    return { ...d, cogs: c?.cogs ?? 0, cogsMissing: c ? [...c.missing].sort() : [] };
+  });
   return {
     days: out, source, sessions: sessions !== null, currency, timezone, converted: currency !== "EUR" ? currency : null,
     cogs: cogs ? { days: cogs.byDay.size, missing: cogs.missing } : null,
@@ -545,7 +552,7 @@ function blankMonth(ym: string) {
 }
 
 /** Valores de um dia a gravar (só os campos indicados mudam). */
-export type DayPatch = { date: string } & Partial<Record<"gross" | "discounts" | "reversals" | "orders" | "aov" | "sessions" | "atc" | "cogs", number>>;
+export type DayPatch = { date: string; cogsMissing?: string[] } & Partial<Record<"gross" | "discounts" | "reversals" | "orders" | "aov" | "sessions" | "atc" | "cogs", number>>;
 
 /** Preenche só os campos indicados; COGS, anúncios, notas, etc. ficam como estão. */
 export async function writeDays(db: SupabaseClient, ownerId: string, storeId: string, days: DayPatch[]) {
@@ -585,7 +592,7 @@ export const toPatch = (d: ShopifyDay): DayPatch => {
     date: d.date, gross: d.gross, discounts: d.discounts, reversals: d.reversals, orders: d.orders,
     ...(aov !== undefined ? { aov } : {}), ...(d.sessions !== null ? { sessions: d.sessions } : {}),
     ...(d.atc !== undefined && d.atc !== null ? { atc: d.atc } : {}),
-    ...(d.cogs !== undefined && d.cogs !== null ? { cogs: d.cogs } : {}),
+    ...(d.cogs !== undefined && d.cogs !== null ? { cogs: d.cogs, cogsMissing: d.cogsMissing ?? [] } : {}),
   };
 };
 
