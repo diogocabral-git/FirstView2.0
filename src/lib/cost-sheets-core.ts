@@ -7,6 +7,9 @@ export const SHEETS_KEY = "fv.v2.feed.sheets";
 export const COGS_KEY = "fv.v2.feed.cogs";
 export const COSTS_KEY = "fv.v2.feed.costs";
 export const SITE_KEY = "fv.v2.feed.site";
+/** Produtos e quantidades de cada encomenda da Shopify referida nas sheets ("#GRACEWINDSOR1543" → itens). */
+export const ORDER_ITEMS_KEY = "fv.v2.feed.orderItems";
+export type OrderItems = Record<string, { title: string; qty: number }[]>;
 /** De quantos em quantos dias as sheets com link são lidas outra vez (no site; no servidor é todos os dias). */
 export const RECHECK_DAYS = 1;
 
@@ -132,10 +135,58 @@ const splitProducts = (id: string) => id.split("+").map((p) => p.trim()).filter(
  * Linhas com vários produtos ("A+B+C", custo = total da encomenda): se todos menos um já têm custo
  * (desta sheet ou de leituras anteriores, em `known`), o que falta = total − os outros. Com 2 ou mais em falta, ficam em branco.
  */
-export function evaluate(sheet: Pick<CostSheet, "rows" | "mapping">, find: (v: string) => string | null, known: Record<string, number> = {}) {
+/** Coluna com o número da encomenda da loja (ex.: "#GRACEWINDSOR1543"). */
+export function orderColumn(header: string[], rows: string[][]) {
+  const byName = header.findIndex((h) => /平台编号|order ?(name|number|no)|n\.?º encomenda|encomenda/i.test(h));
+  if (byName >= 0) return byName;
+  const sample = rows.slice(0, 50);
+  for (let i = 0; i < header.length; i++) {
+    const hits = sample.filter((r) => /^#\S+/.test(String(r[i] ?? "").trim())).length;
+    if (sample.length && hits / sample.length > 0.6) return i;
+  }
+  return null;
+}
+
+/** Encomendas das linhas com vários produtos (para ir buscar as quantidades de cada um à Shopify). */
+export function multiOrderNames(sheet: Pick<CostSheet, "rows" | "mapping" | "header">) {
+  const col = orderColumn(sheet.header, sheet.rows);
+  const p = sheet.mapping.product;
+  if (col === null || p === null) return [];
+  const names = new Set<string>();
+  for (const row of sheet.rows) {
+    const name = String(row[col] ?? "").trim();
+    if (name.startsWith("#") && splitProducts(String(row[p] ?? "")).length > 1) names.add(name);
+  }
+  return [...names];
+}
+
+export type MultiRow = {
+  order: string;
+  date: string;
+  total: number;
+  /** Cada produto da linha: unidades (da Shopify, se houver) e custo por unidade (conhecido, calculado ou em falta). */
+  parts: { name: string; key: string | null; units: number; cost?: number; derived?: boolean }[];
+  /** "ok": todos com custo; "derived": um calculado pela diferença; "blank": 2+ em falta; "unknown": quantidades por saber. */
+  status: "ok" | "derived" | "blank" | "unknown";
+};
+
+/**
+ * Lê as linhas: uma cotação por produto (a mais recente, ou a última linha).
+ * Linhas com vários produtos ("A+B+C", custo = total da encomenda): se todos menos um já têm custo
+ * (desta sheet ou de leituras anteriores, em `known`), o que falta = (total − os outros) ÷ unidades dele.
+ * As unidades de cada produto vêm da encomenda na Shopify (`orderItems`); sem isso, só quando há 1 unidade de cada.
+ * Com 2 ou mais em falta, ficam em branco.
+ */
+export function evaluate(
+  sheet: Pick<CostSheet, "rows" | "mapping"> & { header?: string[] },
+  find: (v: string) => string | null,
+  known: Record<string, number> = {},
+  orderItems: OrderItems = {},
+) {
   const latest = new Map<string, { at: number; order: number; a: Applied }>();
   const unmatched = new Set<string>();
-  const multi: { keys: (string | null)[]; total: number; at: number; order: number }[] = [];
+  const multi: { row: MultiRow; at: number; order: number }[] = [];
+  const orderCol = sheet.header ? orderColumn(sheet.header, sheet.rows) : null;
   let lines = 0;
   const cell = (row: string[], f: Field) => (sheet.mapping[f] === null ? "" : String(row[sheet.mapping[f]!] ?? "").trim());
   const num = (row: string[], f: Field) => {
@@ -149,15 +200,32 @@ export function evaluate(sheet: Pick<CostSheet, "rows" | "mapping">, find: (v: s
     const at = sheet.mapping.date === null ? 0 : dateValue(cell(row, "date"));
     const parts = splitProducts(id);
     if (parts.length > 1) {
+      const orderName = orderCol === null ? "" : String(row[orderCol] ?? "").trim();
       const keys = parts.map((p) => {
         const k = find(p);
         if (!k) unmatched.add(p);
         return k;
       });
-      const total = num(row, "cogs");
+      // Unidades de cada produto: da encomenda na Shopify; senão 1 de cada, se a quantidade da linha bater certo.
+      const shop = orderItems[orderName];
+      const shopUnits = new Map<string, number>();
+      for (const it of shop ?? []) {
+        const k = find(it.title);
+        if (k) shopUnits.set(k, (shopUnits.get(k) ?? 0) + it.qty);
+      }
       const qty = sheet.mapping.qty === null ? parts.length : num(row, "qty") || parts.length;
-      // Só dá para separar quando há uma unidade de cada produto da linha.
-      if (total !== undefined && qty === parts.length) multi.push({ keys, total, at, order });
+      const seen = new Set<string>();
+      const rowParts: MultiRow["parts"] = [];
+      let unknown = false;
+      parts.forEach((name, i) => {
+        const key = keys[i];
+        if (key && seen.has(key)) return;
+        if (key) seen.add(key);
+        const units = key && shopUnits.has(key) ? shopUnits.get(key)! : qty === parts.length ? keys.filter((k) => k === key).length || 1 : 0;
+        if (!units) unknown = true;
+        rowParts.push({ name, key, units });
+      });
+      multi.push({ row: { order: orderName, date: cell(row, "date"), total: num(row, "cogs") ?? 0, parts: rowParts, status: unknown ? "unknown" : "blank" }, at, order });
       return;
     }
     const key = find(id);
@@ -185,23 +253,33 @@ export function evaluate(sheet: Pick<CostSheet, "rows" | "mapping">, find: (v: s
   for (let pass = 0; pass < 3; pass++) {
     let found = false;
     for (const m of multi) {
-      if (m.keys.some((k) => k === null)) continue;
-      const keys = m.keys as string[];
-      const missing = [...new Set(keys.filter((k) => costOf(k) === undefined))];
+      const parts = m.row.parts;
+      if (m.row.status === "unknown" || !m.row.total || parts.some((p) => p.key === null)) continue;
+      const missing = parts.filter((p) => costOf(p.key!) === undefined);
       if (missing.length !== 1) continue;
-      const units = keys.filter((k) => k === missing[0]).length;
-      const others = keys.filter((k) => k !== missing[0]).reduce((sum, k) => sum + costOf(k)!, 0);
-      const value = Math.round(((m.total - others) / units) * 100) / 100;
+      const others = parts.filter((p) => p !== missing[0]).reduce((sum, p) => sum + costOf(p.key!)! * p.units, 0);
+      const value = Math.round(((m.row.total - others) / missing[0].units) * 100) / 100;
       if (value <= 0) continue;
-      const prev = derived.get(missing[0]);
-      if (!prev || m.at > prev.at || (m.at === prev.at && m.order > prev.order)) derived.set(missing[0], { at: m.at, order: m.order, cogs: value });
+      const prev = derived.get(missing[0].key!);
+      if (!prev || m.at > prev.at || (m.at === prev.at && m.order > prev.order)) derived.set(missing[0].key!, { at: m.at, order: m.order, cogs: value });
       found = true;
     }
     if (!found) break;
   }
   const applied = [...latest.values()].map((x) => x.a);
   for (const [key, d] of derived) if (!latest.has(key)) applied.push({ key, cogs: d.cogs, extra: {} });
-  return { applied, unmatched: [...unmatched], lines };
+
+  // Detalhe das linhas com vários produtos (para a tabela de encomendas).
+  const multiRows = multi.map(({ row }) => {
+    const parts = row.parts.map((p) => {
+      const fromSheet = p.key ? latest.get(p.key)?.a.cogs ?? known[p.key] : undefined;
+      const d = p.key && fromSheet === undefined ? derived.get(p.key)?.cogs : undefined;
+      return { ...p, cost: fromSheet ?? d, derived: d !== undefined };
+    });
+    const status: MultiRow["status"] = row.status === "unknown" ? "unknown" : parts.some((p) => p.cost === undefined) ? "blank" : parts.some((p) => p.derived) ? "derived" : "ok";
+    return { ...row, parts, status };
+  });
+  return { applied, unmatched: [...unmatched], lines, multiRows };
 }
 
 export type Tab = { name: string; data: string[][] };
@@ -279,6 +357,7 @@ export function recheckWith(
   items: Item[],
   cogsIn: Record<string, number>,
   costsIn: Record<string, ExtraCosts>,
+  orderItems: OrderItems = {},
 ) {
   let { header, rows } = sheet;
   let mapping = sheet.mapping;
@@ -293,7 +372,7 @@ export function recheckWith(
       Object.entries(sheet.mapping).map(([f, i]) => [f, i === null ? null : at.get(colKey(sheet.header[i] ?? "")) ?? (i < header.length ? i : null)]),
     ) as Mapping;
   }
-  const r = evaluate({ rows, mapping }, matcher(items, products), cogsIn);
+  const r = evaluate({ rows, mapping, header }, matcher(items, products), cogsIn, orderItems);
   const { cogs, costs, changes } = mergeCosts(cogsIn, costsIn, r.applied, new Map(items.map((i) => [i.key, i.title])));
   const next: CostSheet = {
     ...sheet,

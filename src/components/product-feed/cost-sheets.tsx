@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils";
 import { activeStoreId, readStoreFor, useStore } from "@/lib/store";
 import { parseCsv, type FeedProduct } from "@/lib/product-feed";
 import {
-  COGS_KEY, FIELDS, SHEETS_KEY, applyCosts, evaluate, fetchSheetTabs, guessMapping, matcher, mergeTabs, readXlsxTabs, recheckSheet, splitHeader,
-  type Applied, type Tab, type CostSheet, type Item, type Mapping,
+  COGS_KEY, FIELDS, ORDER_ITEMS_KEY, SHEETS_KEY, applyCosts, evaluate, loadOrderItems, fetchSheetTabs, guessMapping, matcher, mergeTabs, readXlsxTabs, recheckSheet, splitHeader,
+  type Applied, type Tab, type CostSheet, type Item, type Mapping, type MultiRow, type OrderItems,
 } from "@/lib/cost-sheets";
 import { askConfirm } from "@/components/ui/dialog";
 
@@ -32,6 +32,7 @@ function pick(tabs: Tab[], tab: number) {
 export function CostSheets({ items, products, onClose }: { items: Item[]; products: FeedProduct[]; onClose: () => void }) {
   const [sheets, setSheets] = useStore<CostSheet[]>(SHEETS_KEY, noSheets);
   const [openChanges, setOpenChanges] = useState<string | null>(null);
+  const [openOrders, setOpenOrders] = useState<string | null>(null);
   const [link, setLink] = useState("");
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,10 +82,13 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
   const fill = (applied: Applied[]) => applyCosts(activeStoreId(), applied, titles);
   // Custos já conhecidos: usados para separar linhas com vários produtos.
   const knownCogs = () => readStoreFor<Record<string, number>>(COGS_KEY, activeStoreId(), () => ({}));
+  const cachedOrders = () => readStoreFor<OrderItems>(ORDER_ITEMS_KEY, activeStoreId(), () => ({}));
 
-  function save() {
+  async function save() {
     if (!draft) return;
-    const r = evaluate(draft, find, knownCogs());
+    setLoading("save");
+    const orderItems = await loadOrderItems(activeStoreId(), draft).finally(() => setLoading(null));
+    const r = evaluate(draft, find, knownCogs(), orderItems);
     fill(r.applied);
     const sheet: CostSheet = {
       id: uid(),
@@ -122,7 +126,8 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
     }
   }
 
-  const preview = draft ? evaluate(draft, find, knownCogs()) : null;
+  const preview = draft ? evaluate(draft, find, knownCogs(), cachedOrders()) : null;
+  const ordersOf = (s: CostSheet): MultiRow[] => evaluate(s, find, knownCogs(), cachedOrders()).multiRows;
 
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card p-5">
@@ -158,6 +163,9 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
                   {s.changes.length} cotaç{s.changes.length === 1 ? "ão" : "ões"} nova{s.changes.length === 1 ? "" : "s"}
                 </button>
               )}
+              <button onClick={() => setOpenOrders(openOrders === s.id ? null : s.id)} className="rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-muted">
+                Encomendas com vários produtos
+              </button>
               <button onClick={() => refresh(s)} disabled={loading === s.id} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs hover:bg-muted disabled:opacity-50">
                 <RefreshCw className={cn("size-3.5", loading === s.id && "animate-spin")} /> {s.url ? "Ler outra vez" : "Aplicar outra vez"}
               </button>
@@ -171,6 +179,7 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
               >
                 <Trash2 className="size-4" />
               </button>
+              {openOrders === s.id && <OrdersTable rows={ordersOf(s)} />}
               {openChanges === s.id && s.changes && (
                 <div className="w-full rounded-md border border-border">
                   <table className="w-full text-xs">
@@ -297,12 +306,66 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
 
           <div className="flex justify-end gap-2">
             <button onClick={() => setDraft(null)} className="rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
-            <button onClick={save} disabled={draft.mapping.product === null || !preview.applied.length} className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
+            <button onClick={save} disabled={draft.mapping.product === null || !preview.applied.length || loading === "save"} className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
               Adicionar e preencher {preview.applied.length} produtos
             </button>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+const STATUS: Record<MultiRow["status"], { label: string; cls: string }> = {
+  ok: { label: "Todos com custo", cls: "text-muted-foreground" },
+  derived: { label: "Calculado pela diferença", cls: "text-emerald-400" },
+  blank: { label: "2 ou mais em falta", cls: "text-amber-400" },
+  unknown: { label: "Quantidades por saber", cls: "text-red-400" },
+};
+
+/** Encomendas da sheet com vários produtos: quantos e quais, e o custo de cada um. */
+function OrdersTable({ rows }: { rows: MultiRow[] }) {
+  const [q, setQ] = useState("");
+  const shown = rows.filter((r) => !q || r.order.toLowerCase().includes(q.toLowerCase()) || r.parts.some((p) => p.name.toLowerCase().includes(q.toLowerCase())));
+  if (!rows.length) return <p className="w-full rounded-md border border-border px-3 py-4 text-center text-xs text-muted-foreground">Esta sheet não tem encomendas com vários produtos.</p>;
+  return (
+    <div className="w-full space-y-2 rounded-md border border-border p-2">
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Procurar encomenda (#…) ou produto" className="w-full max-w-xs rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:border-primary" />
+      <div className="max-h-96 overflow-auto">
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 bg-card text-muted-foreground">
+            <tr>
+              <th className="px-2 py-1.5 text-left font-medium">Encomenda</th>
+              <th className="px-2 py-1.5 text-left font-medium">Data</th>
+              <th className="px-2 py-1.5 text-left font-medium">Produtos vendidos</th>
+              <th className="px-2 py-1.5 text-right font-medium">Total na sheet</th>
+              <th className="px-2 py-1.5 text-left font-medium">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r, i) => (
+              <tr key={`${r.order}-${i}`} className="border-t border-border align-top">
+                <td className="whitespace-nowrap px-2 py-1.5 font-medium">{r.order || "—"}</td>
+                <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">{r.date.slice(0, 10) || "—"}</td>
+                <td className="px-2 py-1.5">
+                  <ul className="space-y-0.5">
+                    {r.parts.map((p, j) => (
+                      <li key={j} className="flex justify-between gap-3">
+                        <span className={cn(!p.key && "text-red-400")}>{p.units ? `${p.units} × ` : "? × "}{p.name}{!p.key && " (não está na loja)"}</span>
+                        <span className={cn("whitespace-nowrap tabular-nums", p.derived ? "font-medium text-emerald-400" : p.cost === undefined ? "text-amber-400" : "text-muted-foreground")}>
+                          {p.cost === undefined ? "em falta" : `${fmt(p.cost)} €`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </td>
+                <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{fmt(r.total)} €</td>
+                <td className={cn("whitespace-nowrap px-2 py-1.5", STATUS[r.status].cls)}>{STATUS[r.status].label}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

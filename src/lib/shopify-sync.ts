@@ -621,3 +621,28 @@ export function lastFullDay(timezone: string | null) {
 export function todayIn(timezone: string | null) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timezone || "Europe/Lisbon", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
+
+/** Produtos e quantidades de encomendas pelo número ("#GRACEWINDSOR1543"). Só leitura. */
+export async function fetchOrderItems(link: ShopifyLinkRow, db: SupabaseClient, names: string[]) {
+  const gql = client(link.shop_domain, await accessToken(link, db));
+  const out: Record<string, { title: string; qty: number }[]> = {};
+  type Page = { orders: { nodes: { name: string; lineItems: { nodes: { title: string; quantity: number; currentQuantity?: number | null }[] } }[] } };
+  for (let i = 0; i < names.length; i += 25) {
+    const batch = names.slice(i, i + 25);
+    const q = batch.map((n) => `name:${JSON.stringify(n)}`).join(" OR ");
+    let data: Page | null = null;
+    for (let attempt = 0; attempt < 10 && !data; attempt++) {
+      try {
+        data = await gql<Page>(`query($q: String!) { orders(first: 25, query: $q) { nodes { name lineItems(first: 50) { nodes { title quantity currentQuantity } } } } }`, { q });
+      } catch (e) {
+        if (!/throttl/i.test(e instanceof Error ? e.message : "")) throw e;
+        await sleep(2000);
+      }
+    }
+    for (const o of data?.orders.nodes ?? []) {
+      // Quantidades atuais (sem os itens tirados por edição da encomenda).
+      out[o.name] = o.lineItems.nodes.map((li) => ({ title: li.title, qty: li.currentQuantity ?? li.quantity })).filter((li) => li.qty > 0);
+    }
+  }
+  return out;
+}

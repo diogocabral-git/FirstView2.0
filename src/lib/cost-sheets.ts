@@ -8,8 +8,8 @@
 import { readStoreFor, writeStoreFor, STORES_KEY, type Store } from "./store";
 import { FEED_KEY, type FeedProduct } from "./product-feed";
 import {
-  COGS_KEY, COSTS_KEY, RECHECK_DAYS, SHEETS_KEY, SITE_KEY, cellText, itemsOf, mergeCosts, recheckWith,
-  type Applied, type CostSheet, type ExtraCosts, type QuoteChange, type Tab,
+  COGS_KEY, COSTS_KEY, ORDER_ITEMS_KEY, RECHECK_DAYS, SHEETS_KEY, SITE_KEY, cellText, itemsOf, mergeCosts, multiOrderNames, recheckWith,
+  type Applied, type CostSheet, type ExtraCosts, type OrderItems, type QuoteChange, type Tab,
 } from "./cost-sheets-core";
 
 export * from "./cost-sheets-core";
@@ -48,15 +48,37 @@ export function storeItems(storeId: string) {
   return { items: itemsOf(products, site), products };
 }
 
+/**
+ * Produtos e quantidades das encomendas com vários produtos (lidos da Shopify e guardados).
+ * Sem a Shopify ligada, devolve só o que já estava guardado.
+ */
+export async function loadOrderItems(storeId: string, sheet: Pick<CostSheet, "rows" | "mapping" | "header">): Promise<OrderItems> {
+  const cache = { ...readStoreFor<OrderItems>(ORDER_ITEMS_KEY, storeId, () => ({})) };
+  const need = multiOrderNames(sheet).filter((n) => !cache[n]);
+  if (!need.length) return cache;
+  try {
+    const res = await fetch("/api/shopify/order-items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ store: storeId, names: need }) });
+    const body = (await res.json().catch(() => ({}))) as { items?: OrderItems };
+    if (res.ok && body.items && Object.keys(body.items).length) {
+      Object.assign(cache, body.items);
+      writeStoreFor(ORDER_ITEMS_KEY, storeId, cache);
+    }
+  } catch {
+    // Sem ligação: segue só com o que já havia.
+  }
+  return cache;
+}
+
 /** Volta a ler uma sheet com link e atualiza as cotações da loja. */
 export async function recheckSheet(storeId: string, sheet: CostSheet): Promise<CostSheet> {
   const tabs = sheet.url ? await fetchSheetTabs(sheet.url) : null;
   const { items, products } = storeItems(storeId);
-  const r = recheckWith(
-    sheet, tabs, products, items,
-    readStoreFor<Record<string, number>>(COGS_KEY, storeId, () => ({})),
-    readStoreFor<Record<string, ExtraCosts>>(COSTS_KEY, storeId, () => ({})),
-  );
+  const cogs = readStoreFor<Record<string, number>>(COGS_KEY, storeId, () => ({}));
+  const costs = readStoreFor<Record<string, ExtraCosts>>(COSTS_KEY, storeId, () => ({}));
+  // Primeiro as linhas novas, para saber que encomendas ir buscar à Shopify.
+  const first = recheckWith(sheet, tabs, products, items, cogs, costs);
+  const orderItems = await loadOrderItems(storeId, first.sheet);
+  const r = recheckWith(sheet, tabs, products, items, cogs, costs, orderItems);
   writeStoreFor(COGS_KEY, storeId, r.cogs);
   writeStoreFor(COSTS_KEY, storeId, r.costs);
   return r.sheet;

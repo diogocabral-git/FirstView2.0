@@ -1,9 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import readXlsxFile from "read-excel-file/node";
 import { FEED_KEY, type FeedProduct } from "./product-feed";
+import { fetchOrderItems, type ShopifyLinkRow } from "./shopify-sync";
 import {
-  COGS_KEY, COSTS_KEY, SHEETS_KEY, SITE_KEY, cellText, itemsOf, recheckWith, sheetExportUrl,
-  type CostSheet, type ExtraCosts, type Tab,
+  COGS_KEY, COSTS_KEY, ORDER_ITEMS_KEY, SHEETS_KEY, SITE_KEY, cellText, itemsOf, multiOrderNames, recheckWith, sheetExportUrl,
+  type CostSheet, type ExtraCosts, type OrderItems, type Tab,
 } from "./cost-sheets-core";
 
 // Leitura diária (no servidor, pelo cron) das sheets de custos com link, em todas as lojas.
@@ -29,13 +30,16 @@ export async function recheckAllCostSheets(db: SupabaseClient) {
     const store = storeOfSheetsKey(row.key as string);
     const sheets = (Array.isArray(row.value) ? row.value : []) as CostSheet[];
     if (!store || !sheets.some((s) => s.url)) continue;
-    const keys = [COGS_KEY, COSTS_KEY, SITE_KEY, FEED_KEY].map((k) => keyFor(k, store));
+    const keys = [COGS_KEY, COSTS_KEY, SITE_KEY, FEED_KEY, ORDER_ITEMS_KEY].map((k) => keyFor(k, store));
     const { data: vals } = await db.from("user_data").select("key, value").eq("user_id", row.user_id).in("key", keys);
     const get = (k: string) => (vals ?? []).find((v) => v.key === keyFor(k, store))?.value;
     let cogs = (get(COGS_KEY) ?? {}) as Record<string, number>;
     let costs = (get(COSTS_KEY) ?? {}) as Record<string, ExtraCosts>;
     const products = (Array.isArray(get(FEED_KEY)) ? get(FEED_KEY) : []) as FeedProduct[];
     const items = itemsOf(products, (get(SITE_KEY) ?? null) as never);
+    let orderItems = (get(ORDER_ITEMS_KEY) ?? {}) as OrderItems;
+    const before = Object.keys(orderItems).length;
+    const { data: link } = await db.from("shopify_links").select("*").eq("owner_id", row.user_id).eq("store_id", store).eq("pending", false).maybeSingle();
     const errors: string[] = [];
     let changes = 0;
     const next: CostSheet[] = [];
@@ -45,7 +49,13 @@ export async function recheckAllCostSheets(db: SupabaseClient) {
         continue;
       }
       try {
-        const r = recheckWith(s, await readTabs(s.url), products, items, cogs, costs);
+        const tabs = await readTabs(s.url);
+        // Quantidades de cada produto nas encomendas com vários produtos (da Shopify, se estiver ligada).
+        const need = multiOrderNames(recheckWith(s, tabs, products, items, cogs, costs).sheet).filter((n) => !orderItems[n]);
+        if (link && need.length) {
+          orderItems = { ...orderItems, ...(await fetchOrderItems(link as ShopifyLinkRow, db, need).catch(() => ({}))) };
+        }
+        const r = recheckWith(s, tabs, products, items, cogs, costs, orderItems);
         ({ cogs, costs } = r);
         changes += r.changes.length;
         next.push(r.sheet);
@@ -60,6 +70,7 @@ export async function recheckAllCostSheets(db: SupabaseClient) {
         { user_id: row.user_id, key: keyFor(COGS_KEY, store), value: cogs, updated_at: now },
         { user_id: row.user_id, key: keyFor(COSTS_KEY, store), value: costs, updated_at: now },
         { user_id: row.user_id, key: row.key, value: next, updated_at: now },
+        ...(Object.keys(orderItems).length !== before ? [{ user_id: row.user_id, key: keyFor(ORDER_ITEMS_KEY, store), value: orderItems, updated_at: now }] : []),
       ],
       { onConflict: "user_id,key" },
     );
