@@ -14,6 +14,7 @@ import {
   breakevenRoas, defaultFeePlan, groupProducts, noSite, noVat, txFee,
   type Collection, type ExtraCosts, type FeePlan, type Item, type SiteSync, type Vat,
 } from "./collections";
+import { shareByTitle } from "@/lib/cost-sheets-core";
 
 // Alertas BER: em cada loja, os produtos com Breakeven ROAS fora do ideal (1,50 a 1,70),
 // agrupados pela coleção a que pertencem. O BER é calculado como no Product Feed.
@@ -43,6 +44,8 @@ export function storeBer(store: Store): StoreBer {
   const merged = new Map(groupProducts(products).map((i) => [i.key, i]));
   for (const p of site.data?.products ?? []) merged.set(p.handle, { key: p.handle, title: p.title, image: p.image, price: p.price, variants: p.variants });
 
+  const cogsShared = shareByTitle(cogs, [...merged.values()]);
+
   const inCollections = new Map<string, string[]>();
   for (const c of [...(site.data?.collections ?? []).map((c) => ({ name: c.title, productIds: c.products })), ...own]) {
     for (const k of c.productIds) inCollections.set(k, [...(inCollections.get(k) ?? []), c.name]);
@@ -52,7 +55,7 @@ export function storeBer(store: Store): StoreBer {
   let noCost = 0;
   let checked = 0;
   for (const item of merged.values()) {
-    const cost = cogs[item.key];
+    const cost = cogsShared[item.key];
     if (item.price === null || item.price <= 0) continue;
     if (cost === undefined) {
       noCost++;

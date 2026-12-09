@@ -8,6 +8,7 @@ import type { FeedProduct } from "@/lib/product-feed";
 import type { SyncResult } from "@/app/api/shopify/collections/route";
 import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
 import { CostSheets, SHEETS_KEY, type CostSheet } from "./cost-sheets";
+import { shareByTitle, sameTitleKeys } from "@/lib/cost-sheets-core";
 
 // Coleções da loja selecionada e, dentro de cada uma, os produtos com preço, Custo do COG e BER.
 
@@ -150,6 +151,8 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
     merged.set(p.handle, { key: p.handle, title: p.title, image: p.image, price: p.price, variants: p.variants });
   }
   const items = [...merged.values()].sort((a, b) => a.title.localeCompare(b.title, "pt"));
+  // Produtos com o mesmo nome partilham o Custo do COG.
+  const cogsShared = shareByTitle(cogs, items);
   const byKey = new Map(items.map((i) => [i.key, i]));
   const siteCollections: (Collection & { fromSite: true })[] = (site.data?.collections ?? []).map((c) => ({
     id: `site:${c.handle}`,
@@ -159,7 +162,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   }));
   const allCollections: (Collection & { fromSite?: boolean })[] = [...siteCollections, ...collections];
   const itemsOf = (c: Collection) => c.productIds.map((k) => byKey.get(k)).filter((i): i is Item => !!i);
-  const missing = (list: Item[]) => list.filter((i) => cogs[i.key] === undefined).length;
+  const missing = (list: Item[]) => list.filter((i) => cogsShared[i.key] === undefined).length;
 
   const open = openId === ALL_PRODUCTS ? { id: ALL_PRODUCTS, name: "Todos os produtos", productIds: items.map((i) => i.key), fromSite: true } : allCollections.find((c) => c.id === openId);
 
@@ -310,7 +313,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
                 </tr>
               )}
               {shownItems.map((i) => {
-                const cost = cogs[i.key];
+                const cost = cogsShared[i.key];
                 const extra = costs[i.key] ?? {};
                 const fee = txFee(i.price, feePlan);
                 const ber = breakevenRoas(i.price, cost, extra, vat, fee ?? 0);
@@ -340,8 +343,10 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
                         onChange={(v) =>
                           setCogs((prev) => {
                             const next = { ...prev };
-                            if (v === null) delete next[i.key];
-                            else next[i.key] = v;
+                            for (const k of sameTitleKeys(i.key, items)) {
+                              if (v === null) delete next[k];
+                              else next[k] = v;
+                            }
                             return next;
                           })
                         }

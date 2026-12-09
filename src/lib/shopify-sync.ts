@@ -4,6 +4,7 @@
 
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { shareByTitle } from "./cost-sheets-core";
 
 const API_VERSION = "2026-10";
 
@@ -400,10 +401,12 @@ async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow
   const { data } = await db.from("user_data").select("key, value").eq("user_id", link.owner_id)
     .in("key", ["cogs", "costs", "site"].map((k) => feedKey(link.store_id, k)));
   const get = (k: string) => (data ?? []).find((r) => r.key === feedKey(link.store_id, k))?.value;
-  const cogs = (get("cogs") ?? {}) as Record<string, number>;
-  if (!Object.keys(cogs).length) return null;
-  const extra = (get("costs") ?? {}) as Record<string, { shipping?: number; other?: number }>;
   const site = get("site") as { data?: { products?: { handle: string; title: string }[] } } | undefined;
+  // Produtos com o mesmo nome partilham o custo.
+  const named = (site?.data?.products ?? []).map((p) => ({ key: p.handle, title: p.title }));
+  const cogs = shareByTitle((get("cogs") ?? {}) as Record<string, number>, named);
+  if (!Object.keys(cogs).length) return null;
+  const extra = shareByTitle((get("costs") ?? {}) as Record<string, { shipping?: number; other?: number }>, named);
   const byTitle = new Map((site?.data?.products ?? []).map((p) => [normTitle(p.title), p.handle]));
   const unitCost = (handle: string | undefined) => {
     if (!handle || cogs[handle] === undefined) return null;

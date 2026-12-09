@@ -401,3 +401,31 @@ export function sheetExportUrl(raw: string | null) {
     return null;
   }
 }
+
+const sameTitle = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
+
+/**
+ * Produtos diferentes na loja com o mesmo nome (ex.: o mesmo casaco publicado duas vezes) partilham o custo:
+ * os que não têm Custo do COG ficam com o de outro com o mesmo nome.
+ */
+export function shareByTitle<T>(values: Record<string, T>, items: { key: string; title: string }[]): Record<string, T> {
+  const groups = new Map<string, string[]>();
+  for (const i of items) {
+    const t = sameTitle(i.title);
+    if (t) groups.set(t, [...(groups.get(t) ?? []), i.key]);
+  }
+  const out = { ...values };
+  for (const keys of groups.values()) {
+    if (keys.length < 2) continue;
+    const donor = keys.find((k) => values[k] !== undefined);
+    if (donor === undefined) continue;
+    for (const k of keys) if (out[k] === undefined) out[k] = values[donor];
+  }
+  return out;
+}
+
+/** Chaves dos produtos com o mesmo nome que `key` (incluindo a própria). */
+export function sameTitleKeys(key: string, items: { key: string; title: string }[]) {
+  const t = sameTitle(items.find((i) => i.key === key)?.title ?? "");
+  return t ? items.filter((i) => sameTitle(i.title) === t).map((i) => i.key) : [key];
+}

@@ -6,6 +6,7 @@ import { FEED_KEY, FEED_SETTINGS_KEY, defaultFeedSettings, type FeedProduct, typ
 import { dayShort } from "@/lib/dates";
 import { StoreCards, domainOf, useStores, type CardData } from "@/components/cases/store-overview";
 import { COGS_KEY, COLLECTIONS_KEY, SITE_KEY, groupProducts, noSite, type Collection, type SiteSync } from "./collections";
+import { shareByTitle } from "@/lib/cost-sheets-core";
 
 const noProducts = (): FeedProduct[] => [];
 const noCollections = (): Collection[] => [];
@@ -24,9 +25,11 @@ export function FeedStores() {
       const cogs = readStoreFor<Record<string, number>>(COGS_KEY, store.id, noCogs);
       const feed = readStoreFor<FeedSettings>(FEED_SETTINGS_KEY, store.id, feedDefaults);
       // Mesma conta da página: produtos do CSV + do site, juntos pelo handle.
-      const keys = new Set(groupProducts(products).map((i) => i.key));
-      for (const p of site.data?.products ?? []) keys.add(p.handle);
-      const missing = [...keys].filter((k) => cogs[k] === undefined).length;
+      const titles = new Map(groupProducts(products).map((i) => [i.key, i.title]));
+      for (const p of site.data?.products ?? []) titles.set(p.handle, p.title);
+      const keys = new Set(titles.keys());
+      const shared = shareByTitle(cogs, [...titles].map(([key, title]) => ({ key, title })));
+      const missing = [...keys].filter((k) => shared[k] === undefined).length;
       const collections = (site.data?.collections?.length ?? 0) + own.length;
       const google = products.filter((p) => p.google).length;
       const meta = products.filter((p) => p.meta).length;
