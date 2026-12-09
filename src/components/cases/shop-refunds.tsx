@@ -1,0 +1,240 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { RefreshCw } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { activeStoreId, readStoreFor } from "@/lib/store";
+import { dayShort } from "@/lib/dates";
+import { FEED_KEY, type FeedProduct } from "@/lib/product-feed";
+import { fmtCur, fmtPercent } from "@/components/cases/case-tracker";
+import { COLLECTIONS_KEY, SITE_KEY, groupProducts, noSite, type Collection, type SiteSync } from "@/components/product-feed/collections";
+import type { RefundDetail } from "@/lib/shopify-sync";
+
+// Reembolsos feitos aos clientes na Shopify: valores, motivos, produtos e coleções mais afetadas.
+
+const tooltipStyle = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" };
+const axisTick = { fill: "var(--muted-foreground)", fontSize: 12 };
+const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
+
+type Res = { refunds: RefundDetail[]; currency: string | null; linked: boolean; error?: string };
+type Group = { label: string; value: number; count: number };
+
+/** Motivo do reembolso, lido da nota escrita na Shopify. */
+export function reasonOf(note: string) {
+  const n = note.toLowerCase();
+  if (!n) return "Sem nota";
+  if (/chargeblast|chargeback|alert|disputa|dispute/.test(n)) return "Alerta de chargeback";
+  if (/entrega|envio|shipping|delivery|atraso|demor|tracking|transit/.test(n)) return "Tempo de entrega";
+  if (/n[ãa]o (recebeu|chegou)|not (received|arrived)|perdid|lost/.test(n)) return "Não recebido";
+  if (/qualidade|quality|defeit|danific|partid|damag|broken|defect/.test(n)) return "Qualidade do produto";
+  if (/tamanho|size|medida|fit/.test(n)) return "Tamanho";
+  if (/errad|wrong|diferente|different|incorrect/.test(n)) return "Produto errado/diferente";
+  if (/cancel/.test(n)) return "Cancelamento";
+  if (/devolu|return/.test(n)) return "Devolução";
+  return "Outro";
+}
+
+function group(entries: { label: string; value: number; key: string }[]): Group[] {
+  const m = new Map<string, Group & { keys: Set<string> }>();
+  for (const e of entries) {
+    const g = m.get(e.label) ?? { label: e.label, value: 0, count: 0, keys: new Set<string>() };
+    g.value += e.value;
+    g.keys.add(e.key);
+    g.count = g.keys.size;
+    m.set(e.label, g);
+  }
+  return [...m.values()].map(({ label, value, count }) => ({ label, value: Math.round(value * 100) / 100, count })).sort((a, b) => b.value - a.value || b.count - a.count);
+}
+
+export function ShopRefunds({ from, to }: { from: string; to: string }) {
+  const storeId = activeStoreId();
+  const [state, setState] = useState<{ key: string; res: Res | null }>({ key: "", res: null });
+  const [reload, setReload] = useState(0);
+  const key = `${storeId}|${from}|${to}|${reload}`;
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/shopify/refunds", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ store: storeId, from, to }) })
+      .then(async (r) => ({ ...(await r.json()) }) as Res)
+      .catch(() => ({ refunds: [], currency: null, linked: true, error: "Não foi possível ler os reembolsos." }) as Res)
+      .then((res) => alive && setState({ key, res }));
+    return () => { alive = false; };
+  }, [key, storeId, from, to]);
+
+  // Coleções de cada produto (pelo nome), como no Product Feed.
+  const collectionsOf = useMemo(() => {
+    const products = readStoreFor<FeedProduct[]>(FEED_KEY, storeId, () => []);
+    const site = readStoreFor<SiteSync>(SITE_KEY, storeId, noSite);
+    const own = readStoreFor<Collection[]>(COLLECTIONS_KEY, storeId, () => []);
+    const keysByTitle = new Map<string, string[]>();
+    const add = (k: string, t: string) => keysByTitle.set(norm(t), [...(keysByTitle.get(norm(t)) ?? []), k]);
+    for (const i of groupProducts(products)) add(i.key, i.title);
+    for (const p of site.data?.products ?? []) add(p.handle, p.title);
+    const byKey = new Map<string, Set<string>>();
+    for (const c of [...(site.data?.collections ?? []).map((c) => ({ name: c.title, productIds: c.products })), ...own]) {
+      for (const k of c.productIds) byKey.set(k, (byKey.get(k) ?? new Set()).add(c.name));
+    }
+    return (title: string) => {
+      const out = new Set<string>();
+      for (const k of keysByTitle.get(norm(title)) ?? []) for (const c of byKey.get(k) ?? []) out.add(c);
+      return [...out];
+    };
+  }, [storeId]);
+
+  const res = state.key === key ? state.res : null;
+  if (!res) return <div className="flex h-60 items-center justify-center rounded-xl border border-border bg-card text-sm text-muted-foreground"><RefreshCw className="mr-2 size-4 animate-spin" /> A ler os reembolsos da Shopify…</div>;
+  if (res.error) return <Notice>{res.error}</Notice>;
+  if (!res.linked) return <Notice>Esta loja ainda não está ligada à Shopify. Liga-a na Profit Sheet para veres os reembolsos.</Notice>;
+
+  const list = res.refunds;
+  const money = (n: number) => fmtCur(n, res.currency ?? "GBP");
+  const total = list.reduce((a, r) => a + r.amount, 0);
+  const orders = new Set(list.map((r) => r.order)).size;
+  const full = list.filter((r) => r.full);
+  const pctOf = (r: RefundDetail) => (r.orderTotal > 0 ? Math.min(100, (r.amount / r.orderTotal) * 100) : 100);
+  const partial = list.filter((r) => !r.full);
+  const avgPartial = partial.length ? partial.reduce((a, r) => a + pctOf(r), 0) / partial.length : 0;
+  const orderValue = [...new Map(list.map((r) => [r.order, r.orderTotal])).values()].reduce((a, v) => a + v, 0);
+
+  const days: { key: string; label: string; value: number; count: number }[] = [];
+  for (let d = new Date(`${from}T12:00:00Z`); d.toISOString().slice(0, 10) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
+    const k = d.toISOString().slice(0, 10);
+    const items = list.filter((r) => r.date === k);
+    days.push({ key: k, label: String(Number(k.slice(8))), value: Math.round(items.reduce((a, r) => a + r.amount, 0) * 100) / 100, count: items.length });
+  }
+
+  const byReason = group(list.map((r) => ({ label: reasonOf(r.note), value: r.amount, key: r.id })));
+  const byType = group(list.map((r) => ({ label: r.full ? "Total" : "Parcial", value: r.amount, key: r.id })));
+  const byProduct = group(list.flatMap((r) => r.lines.map((l) => ({ label: l.title, value: l.amount, key: r.id }))));
+  const byCollection = group(list.flatMap((r) => r.lines.flatMap((l) => {
+    const cols = collectionsOf(l.title);
+    return (cols.length ? cols : ["Sem coleção"]).map((c) => ({ label: c, value: l.amount, key: r.id }));
+  })));
+
+  return (
+    <div className="space-y-6">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Total reembolsado" value={money(total)} sub={orderValue ? `${fmtPercent(Math.round((total / orderValue) * 1000) / 10)} do valor dessas encomendas` : "sem reembolsos"} />
+        <Stat label="Reembolsos" value={String(list.length)} sub={`em ${orders} encomenda${orders === 1 ? "" : "s"}`} />
+        <Stat label="Reembolso médio" value={list.length ? money(total / list.length) : "—"} sub={partial.length ? `parciais: ${fmtPercent(Math.round(avgPartial * 10) / 10)} da encomenda, em média` : "por reembolso"} />
+        <Stat label="Totais vs parciais" value={`${full.length} · ${partial.length}`} sub={`${money(full.reduce((a, r) => a + r.amount, 0))} em totais · ${money(partial.reduce((a, r) => a + r.amount, 0))} em parciais`} />
+      </section>
+
+      <section className="grid gap-4 xl:grid-cols-3">
+        <Card title="Reembolsado por dia" className="xl:col-span-2">
+          {list.length ? (
+            <div className="h-56">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={days} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
+                  <CartesianGrid vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} interval="preserveStartEnd" minTickGap={8} />
+                  <YAxis tickLine={false} axisLine={false} width={56} tick={axisTick} tickFormatter={(v: number) => money(v)} />
+                  <Tooltip
+                    cursor={{ fill: "var(--muted)" }}
+                    contentStyle={tooltipStyle}
+                    labelFormatter={(_, p) => (p?.[0]?.payload ? dayShort(p[0].payload.key) : "")}
+                    formatter={(v, _n, p) => [`${money(Number(v))} · ${p.payload.count} reembolso${p.payload.count === 1 ? "" : "s"}`, "Reembolsado"]}
+                  />
+                  <Bar dataKey="value" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : <Empty />}
+        </Card>
+
+        <Card title="Por motivo">
+          {byReason.length ? <HBars data={byReason} money={money} /> : <Empty />}
+          {byReason.length > 0 && <p className="mt-3 text-xs text-muted-foreground">Lido da nota do reembolso na Shopify.</p>}
+        </Card>
+
+        <Card title="Coleções mais afetadas" className="xl:col-span-2">
+          {byCollection.length ? <HBars data={byCollection.slice(0, 10)} money={money} /> : <Empty />}
+          {byCollection.length > 0 && <p className="mt-3 text-xs text-muted-foreground">Um produto em várias coleções conta em cada uma. Reembolsos sem produtos são repartidos pelos produtos da encomenda.</p>}
+        </Card>
+
+        <Card title="Total vs parcial">
+          {byType.length ? <HBars data={byType} money={money} /> : <Empty />}
+        </Card>
+
+        <Card title="Produtos mais reembolsados" className="xl:col-span-3">
+          {byProduct.length ? <HBars data={byProduct.slice(0, 10)} money={money} /> : <Empty />}
+        </Card>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex items-center justify-between border-b border-border px-5 py-3">
+          <span className="font-medium">Reembolsos ({list.length})</span>
+          <button onClick={() => setReload((n) => n + 1)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><RefreshCw className="size-4" /> Atualizar</button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground">
+              <tr className="border-b border-border">
+                {["Dia", "Encomenda", "Produtos", "Motivo", "Nota", "Valor da encomenda", "Reembolsado", "%"].map((h, i) => (
+                  <th key={h} className={cn("whitespace-nowrap px-4 py-3 font-medium", i >= 5 && "text-right")}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((r) => (
+                <tr key={r.id} className="border-b border-border align-top last:border-0">
+                  <td className="whitespace-nowrap px-4 py-3">{dayShort(r.date)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 font-medium">{r.order}</td>
+                  <td className="max-w-xs px-4 py-3">{[...new Set(r.lines.map((l) => (l.qty ? `${l.qty}× ${l.title}` : l.title)))].join(", ")}</td>
+                  <td className="whitespace-nowrap px-4 py-3">{reasonOf(r.note)}</td>
+                  <td className="max-w-xs px-4 py-3 text-muted-foreground">{r.note || "—"}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{money(r.orderTotal)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{money(r.amount)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{fmtPercent(Math.round(pctOf(r) * 10) / 10)}</td>
+                </tr>
+              ))}
+              {!list.length && <tr><td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">Não houve reembolsos neste período.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+const Notice = ({ children }: { children: React.ReactNode }) => <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">{children}</div>;
+const Empty = () => <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">Sem reembolsos neste período.</div>;
+
+function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-5">
+      <div className="text-sm text-muted-foreground">{label}</div>
+      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+      <div className="mt-1 text-sm text-muted-foreground">{sub}</div>
+    </div>
+  );
+}
+
+function Card({ title, className, children }: { title: string; className?: string; children: React.ReactNode }) {
+  return (
+    <div className={cn("rounded-xl border border-border bg-card p-5", className)}>
+      <div className="mb-4 font-medium">{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function HBars({ data, money }: { data: Group[]; money: (n: number) => string }) {
+  const max = Math.max(...data.map((d) => d.value), 1);
+  return (
+    <ul className="space-y-3">
+      {data.map((d) => (
+        <li key={d.label} title={`${d.label}: ${money(d.value)} em ${d.count} reembolso${d.count === 1 ? "" : "s"}`}>
+          <div className="mb-1 flex justify-between gap-2 text-sm">
+            <span className="truncate">{d.label}</span>
+            <span className="shrink-0 tabular-nums text-muted-foreground"><span className="font-medium text-foreground">{money(d.value)}</span> · {d.count}</span>
+          </div>
+          <div className="h-2 rounded-full bg-muted">
+            <div className="h-2 rounded-full bg-primary" style={{ width: `${Math.max(2, (d.value / max) * 100)}%` }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -649,3 +649,105 @@ export async function fetchOrderItems(link: ShopifyLinkRow, db: SupabaseClient, 
   }
   return out;
 }
+
+export type RefundLine = { title: string; qty: number; amount: number };
+export type RefundDetail = {
+  id: string;
+  order: string;
+  date: string;
+  amount: number;
+  orderTotal: number;
+  full: boolean;
+  note: string;
+  restocked: boolean;
+  lines: RefundLine[];
+};
+
+/**
+ * Reembolsos feitos aos clientes entre `from` e `to` (dia da loja), com os produtos a que dizem respeito.
+ * Só leitura. Conta transações REFUND com estado SUCCESS ou PENDING (como na Profit Sheet).
+ * Um reembolso sem produtos (só valor) é repartido pelos produtos da encomenda, em proporção ao preço.
+ */
+export async function fetchRefundDetails(link: ShopifyLinkRow, db: SupabaseClient, from: string, to: string) {
+  const gql = client(link.shop_domain, await accessToken(link, db));
+  const shop = await gql<{ shop: { ianaTimezone: string; currencyCode: string } }>(`{ shop { ianaTimezone currencyCode } }`);
+  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: shop.shop.ianaTimezone, year: "numeric", month: "2-digit", day: "2-digit" });
+  const since = new Date(Date.parse(`${from}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  type Money = { shopMoney: { amount: string } } | null;
+  const retry = async <T,>(run: () => Promise<T>) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await run();
+      } catch (e) {
+        if (!/throttl/i.test(e instanceof Error ? e.message : "") || attempt >= 30) throw e;
+        await sleep(2000);
+      }
+    }
+  };
+  const refundedAmount = (r: { transactions: { nodes: { kind: string; status: string; amountSet: Money }[] } }) =>
+    round2((r.transactions?.nodes ?? [])
+      .filter((t) => t.kind === "REFUND" && (t.status === "SUCCESS" || t.status === "PENDING"))
+      .reduce((sum, t) => sum + num(t.amountSet?.shopMoney.amount), 0));
+
+  // 1) Encomendas com reembolsos no período (consulta leve, como na Profit Sheet).
+  type Light = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { id: string; test: boolean; refunds: { createdAt: string; transactions: { nodes: { kind: string; status: string; amountSet: Money }[] } }[] }[] } };
+  const ids: string[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < 400; page++) {
+    const data: Light = await retry(() => gql<Light>(`query($q: String!, $after: String) {
+      orders(first: 100, after: $after, query: $q, sortKey: UPDATED_AT) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id test refunds(first: 20) { createdAt transactions(first: 10) { nodes { kind status amountSet { shopMoney { amount } } } } } }
+      } }`, { q: `updated_at:>=${since}`, after }));
+    for (const o of data.orders.nodes) {
+      if (o.test) continue;
+      if ((o.refunds ?? []).some((r) => { const d = fmt.format(new Date(r.createdAt)); return d >= from && d <= to && refundedAmount(r) > 0; })) ids.push(o.id);
+    }
+    if (!data.orders.pageInfo.hasNextPage) break;
+    after = data.orders.pageInfo.endCursor;
+  }
+
+  // 2) Detalhe dessas encomendas: produtos reembolsados e nota.
+  type Full = { nodes: ({
+    name: string; totalPriceSet: Money;
+    lineItems: { nodes: { title: string; originalTotalSet: Money }[] };
+    refunds: { id: string; createdAt: string; note: string | null;
+      transactions: { nodes: { kind: string; status: string; amountSet: Money }[] };
+      refundLineItems: { nodes: { quantity: number; restockType: string; subtotalSet: Money; lineItem: { title: string } }[] } }[];
+  } | null)[] };
+  const out: RefundDetail[] = [];
+  for (let i = 0; i < ids.length; i += 10) {
+    const batch = ids.slice(i, i + 10);
+    const data = await retry(() => gql<Full>(`query($ids: [ID!]!) { nodes(ids: $ids) { ... on Order {
+      name totalPriceSet { shopMoney { amount } }
+      lineItems(first: 20) { nodes { title originalTotalSet { shopMoney { amount } } } }
+      refunds(first: 10) { id createdAt note
+        transactions(first: 5) { nodes { kind status amountSet { shopMoney { amount } } } }
+        refundLineItems(first: 20) { nodes { quantity restockType subtotalSet { shopMoney { amount } } lineItem { title } } } } } } }`, { ids: batch }));
+    for (const o of data.nodes) {
+      if (!o) continue;
+      const orderTotal = num(o.totalPriceSet?.shopMoney.amount);
+      for (const r of o.refunds ?? []) {
+        const amount = refundedAmount(r);
+        if (amount <= 0) continue;
+        const date = fmt.format(new Date(r.createdAt));
+        if (date < from || date > to) continue;
+        const items = r.refundLineItems?.nodes ?? [];
+        // O valor reembolsado é repartido pelos produtos devolvidos; sem produtos, por todos os da encomenda (pelo preço).
+        const parts = items.length
+          ? items.map((li) => ({ title: li.lineItem.title, qty: li.quantity, w: num(li.subtotalSet?.shopMoney.amount) }))
+          : o.lineItems.nodes.map((li) => ({ title: li.title, qty: 0, w: num(li.originalTotalSet?.shopMoney.amount) }));
+        const base = parts.reduce((s, x) => s + x.w, 0);
+        out.push({
+          id: r.id, order: o.name, date, amount, orderTotal,
+          full: orderTotal > 0 && amount >= orderTotal - 0.01,
+          note: (r.note ?? "").trim(),
+          restocked: items.some((li) => li.restockType && li.restockType !== "NO_RESTOCK"),
+          lines: parts.map((x) => ({ title: x.title, qty: x.qty, amount: round2(base > 0 ? (x.w / base) * amount : amount / Math.max(1, parts.length)) })),
+        });
+      }
+    }
+  }
+  out.sort((a, b) => b.date.localeCompare(a.date) || b.order.localeCompare(a.order));
+  return { refunds: out, currency: (shop.shop.currencyCode ?? "EUR").toUpperCase() };
+}

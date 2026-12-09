@@ -11,6 +11,7 @@ import { dayShort, todayInLisbon } from "@/lib/dates";
 import { caseConfigs, logKey, outcomeOf, refundPctOf, type CaseLog, type CaseRecord } from "@/lib/cases";
 import { caseHref, curOf, fmtCur, fmtPercent, goHash, subscribeHash } from "@/components/cases/case-tracker";
 import { RefundsStores } from "@/components/cases/store-overview";
+import { ShopRefunds } from "@/components/cases/shop-refunds";
 import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 
 const config = caseConfigs.disputes;
@@ -74,6 +75,7 @@ function Report() {
   const [log] = useStore<CaseLog>(logKey(config), noLog);
   const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
   const [view, setView] = useState<"summary" | "cases">("summary");
+  const [source, setSource] = useState<"shop" | "disputes">("shop");
   const span = periodDates(period.range, today, period.custom);
   const inPeriod = (date: string) => date >= span.from && date <= span.to;
 
@@ -125,20 +127,27 @@ function Report() {
             <ArrowLeft className="size-4" /> Lojas
           </Link>
           <h1 className="text-2xl font-semibold">Reembolsos<span className="text-muted-foreground"> · {storeName}</span></h1>
-          <p className="text-muted-foreground">Resumo das disputas concluídas: quanto foi reembolsado, porquê e por onde.</p>
+          <p className="text-muted-foreground">{source === "shop" ? "Reembolsos feitos aos clientes na Shopify: quanto, porquê e em que produtos e coleções." : "Resumo das disputas concluídas: quanto foi reembolsado, porquê e por onde."}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
+            {([["shop", "Loja (Shopify)"], ["disputes", "Disputas"]] as const).map(([k, l]) => (
+              <button key={k} onClick={() => setSource(k)} className={cn("rounded-md px-3 py-1.5 font-medium", source === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
+            ))}
+          </div>
+          {source === "disputes" && <button
             onClick={() => setView(view === "cases" ? "summary" : "cases")}
             className={cn("flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium", view === "cases" ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:border-primary/60")}
           >
             {view === "cases" ? <><BarChart3 className="size-4" /> Ver resumo</> : <><ListChecks className="size-4" /> Casos concluídos ({visible.length})</>}
-          </button>
+          </button>}
         <PeriodSelect value={period} today={today} onChange={setPeriod} />
         </div>
       </div>
 
-      {view === "summary" && (<>
+      {source === "shop" && <ShopRefunds from={span.from} to={span.to < today ? span.to : today} />}
+
+      {source === "disputes" && view === "summary" && (<>
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Total reembolsado" value={money(totalRefunded)} sub={totalOrders ? `${fmtPercent(Math.round((totalRefunded / totalOrders) * 1000) / 10)} do valor das encomendas` : "sem disputas concluídas"} />
         <Stat label="Disputas concluídas" value={String(visible.length)} sub={`${won} ganha${won === 1 ? "" : "s"} · ${lost} perdida${lost === 1 ? "" : "s"}`} />
@@ -192,7 +201,7 @@ function Report() {
       </section>
       </>)}
 
-      {view === "cases" && (
+      {source === "disputes" && view === "cases" && (
       <section className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="border-b border-border px-5 py-3 font-medium">Disputas concluídas</div>
         <div className="overflow-x-auto">
