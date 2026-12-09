@@ -3,10 +3,10 @@
 import { useRef, useState } from "react";
 import { FileSpreadsheet, Link2, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { activeStoreId, useStore } from "@/lib/store";
+import { activeStoreId, readStoreFor, useStore } from "@/lib/store";
 import { parseCsv, type FeedProduct } from "@/lib/product-feed";
 import {
-  FIELDS, SHEETS_KEY, applyCosts, evaluate, fetchSheetTabs, guessMapping, matcher, mergeTabs, readXlsxTabs, recheckSheet, splitHeader,
+  COGS_KEY, FIELDS, SHEETS_KEY, applyCosts, evaluate, fetchSheetTabs, guessMapping, matcher, mergeTabs, readXlsxTabs, recheckSheet, splitHeader,
   type Applied, type Tab, type CostSheet, type Item, type Mapping,
 } from "@/lib/cost-sheets";
 import { askConfirm } from "@/components/ui/dialog";
@@ -79,10 +79,12 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
 
   const titles = new Map(items.map((i) => [i.key, i.title]));
   const fill = (applied: Applied[]) => applyCosts(activeStoreId(), applied, titles);
+  // Custos já conhecidos: usados para separar linhas com vários produtos.
+  const knownCogs = () => readStoreFor<Record<string, number>>(COGS_KEY, activeStoreId(), () => ({}));
 
   function save() {
     if (!draft) return;
-    const r = evaluate(draft, find);
+    const r = evaluate(draft, find, knownCogs());
     fill(r.applied);
     const sheet: CostSheet = {
       id: uid(),
@@ -120,7 +122,7 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
     }
   }
 
-  const preview = draft ? evaluate(draft, find) : null;
+  const preview = draft ? evaluate(draft, find, knownCogs()) : null;
 
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card p-5">
