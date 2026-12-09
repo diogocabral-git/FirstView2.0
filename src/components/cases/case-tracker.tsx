@@ -761,6 +761,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
   docs?: React.ReactNode;
 }) {
   const [note, setNote] = useState("");
+  const noHistory = config.kind === "chargebacks";
   const st = statusOf(record.status);
   const cur = curOf(config, record);
   const sorted = [...entries].sort((a, b) => b.at.localeCompare(a.at));
@@ -811,12 +812,13 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
           )}
         </div>
       </div>
-      <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[1fr_340px]">
+      {/* Nos chargebacks não há painel de histórico: a página fica só com documentos e dados do caso. */}
+      <div className={cn("grid grid-cols-1 gap-6 p-5", !noHistory && "lg:grid-cols-[1fr_340px]")}>
         <div className="min-w-0 space-y-6">
           {docs}
           <CaseFields config={config} record={record} className="min-w-0 space-y-5" />
         </div>
-        <div className="min-w-0 lg:border-l lg:border-border lg:pl-6">
+        {!noHistory && <div className="min-w-0 lg:border-l lg:border-border lg:pl-6">
           {config.approval ? (
             <>
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Instruções</p>
@@ -856,7 +858,7 @@ function CaseDetail({ config, record, entries, statusOf, onStatus, onNote, onEdi
           </ol>
             </>
           )}
-        </div>
+        </div>}
       </div>
     </section>
   );
