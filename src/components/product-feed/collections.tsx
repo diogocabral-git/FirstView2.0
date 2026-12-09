@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, FileSpreadsheet, Globe, ImageOff, Layers, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useStore } from "@/lib/store";
+import { activeStoreId, useStore } from "@/lib/store";
 import type { FeedProduct } from "@/lib/product-feed";
 import type { SyncResult } from "@/app/api/shopify/collections/route";
 import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
@@ -62,6 +62,15 @@ const FEE_PLANS: { key: FeePlan["plan"]; label: string; pct: number; fixed: numb
   { key: "custom", label: "Personalizado", pct: 2, fixed: 0.25 },
 ];
 export const defaultFeePlan = (): FeePlan => ({ plan: "basic", pct: 2, fixed: 0.25 });
+/** Plano de taxas a partir do nome do plano Shopify (Basic, Grow/Shopify, Advanced). */
+export function planFromShopify(name: string | null): Exclude<FeePlan["plan"], "custom"> | null {
+  if (!name) return null;
+  if (/basic|starter/i.test(name)) return "basic";
+  if (/advanced|plus/i.test(name)) return "advanced";
+  if (/grow|^shopify$/i.test(name.trim())) return "grow";
+  return null;
+}
+type ShopInfo = { linked: boolean; currency?: string; plan?: string | null; rate?: number | null };
 export const txFee = (price: number | null, p: FeePlan) => (price === null || price <= 0 ? null : Math.round((price * p.pct / 100 + p.fixed) * 100) / 100);
 
 /** Breakeven ROAS (como em breakevenroascalculator.com):
@@ -118,11 +127,31 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   const [linkInput, setLinkInput] = useState(site.url);
   const [editingLink, setEditingLink] = useState(!site.url);
 
+  // Moeda e plano da loja na Shopify (quando a loja está ligada na Profit Sheet).
+  const [shopInfo, setShopInfo] = useState<ShopInfo | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/shopify/shop-info", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ store: activeStoreId() }) })
+      .then((r) => (r.ok ? (r.json() as Promise<ShopInfo>) : { linked: false }))
+      .catch(() => ({ linked: false }))
+      .then((info) => alive && setShopInfo(info));
+    return () => { alive = false; };
+  }, []);
+  // As taxas seguem o plano da loja na Shopify (o valor fixo passa para euros), a não ser que estejam em "Personalizado".
+  useEffect(() => {
+    const plan = planFromShopify(shopInfo?.plan ?? null);
+    if (!plan || feePlan.plan === "custom") return;
+    const base = FEE_PLANS.find((x) => x.key === plan)!;
+    const fixed = Math.round(base.fixed * (shopInfo?.rate ?? 1) * 100) / 100;
+    if (feePlan.plan !== plan || feePlan.pct !== base.pct || feePlan.fixed !== fixed) setFeePlan({ plan, pct: base.pct, fixed });
+  }, [shopInfo, feePlan, setFeePlan]);
+
   async function sync(url: string) {
     setSyncing(true);
     setSyncError(null);
     try {
-      const res = await fetch(`/api/shopify/collections?store=${encodeURIComponent(url)}`);
+      const cur = shopInfo?.currency ? `&currency=${shopInfo.currency}` : "";
+      const res = await fetch(`/api/shopify/collections?store=${encodeURIComponent(url)}${cur}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Não foi possível ler a loja.");
       setSite({ url, syncedAt: new Date().toISOString(), data: body as SyncResult });
@@ -137,12 +166,13 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   // Atualiza sozinho quando passaram 4 dias desde a última leitura.
   const autoTried = useRef(false);
   useEffect(() => {
-    if (autoTried.current || !site.url) return;
+    if (autoTried.current || !site.url || !shopInfo) return;
     autoTried.current = true;
     const age = site.syncedAt ? Date.now() - Date.parse(site.syncedAt) : Infinity;
-    if (age > REFRESH_DAYS * 864e5) void Promise.resolve().then(() => sync(site.url));
+    // Lê outra vez se passaram 4 dias ou se os preços ainda não estão em euros.
+    if (age > REFRESH_DAYS * 864e5 || !site.data?.currency) void Promise.resolve().then(() => sync(site.url));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site.url]);
+  }, [site.url, shopInfo]);
 
   // Produtos do site da loja + os importados por CSV (juntos pelo handle).
   const csvItems = groupProducts(products);
@@ -240,13 +270,21 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
               value={feePlan.plan}
               onChange={(e) => {
                 const p = FEE_PLANS.find((x) => x.key === e.target.value)!;
-                setFeePlan(p.key === "custom" ? { ...feePlan, plan: "custom" } : { plan: p.key, pct: p.pct, fixed: p.fixed });
+                setFeePlan(p.key === "custom" ? { ...feePlan, plan: "custom" } : { plan: p.key, pct: p.pct, fixed: Math.round(p.fixed * (shopInfo?.rate ?? 1) * 100) / 100 });
               }}
               className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-primary"
             >
-              {FEE_PLANS.map((p) => <option key={p.key} value={p.key} className="bg-card">{p.label}</option>)}
+              {FEE_PLANS.map((p) => (
+                <option key={p.key} value={p.key} className="bg-card">
+                  {p.key === "custom" ? p.label : `${p.label.split(" · ")[0]} · ${String(p.pct).replace(".", ",")}% + ${String(Math.round(p.fixed * (shopInfo?.rate ?? 1) * 100) / 100).replace(".", ",")} €`}
+                </option>
+              ))}
             </select>
           </label>
+          {shopInfo?.plan && <span className="text-xs text-muted-foreground">Plano da loja na Shopify: <b className="text-foreground">{shopInfo.plan}</b></span>}
+          {site.data?.currency && site.data.currency !== "EUR" && (
+            <span className="text-xs text-muted-foreground">Preços convertidos de {site.data.currency} para euros (1 {site.data.currency} = {String(site.data.rate ?? "").replace(".", ",")} €)</span>
+          )}
           {feePlan.plan === "custom" && (
             <span className="flex items-center gap-1.5">
               <input aria-label="Percentagem da taxa" defaultValue={String(feePlan.pct).replace(".", ",")} onBlur={(e) => { const v = parseNumber(e.target.value); if (v !== null && v >= 0) setFeePlan({ ...feePlan, pct: v }); }} className="w-16 rounded-lg border border-border bg-background px-2 py-1.5 text-right text-sm" />

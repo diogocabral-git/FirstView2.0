@@ -14,9 +14,27 @@ type ShopifyProduct = {
 };
 type ShopifyCollection = { handle: string; title: string };
 
-export type SyncedProduct = { handle: string; title: string; image: string; price: number | null; variants: number };
+/** price em euros (convertido da moeda da loja); priceOriginal na moeda da loja. */
+export type SyncedProduct = { handle: string; title: string; image: string; price: number | null; variants: number; priceOriginal?: number | null };
 export type SyncedCollection = { handle: string; title: string; products: string[] };
-export type SyncResult = { collections: SyncedCollection[]; products: SyncedProduct[] };
+export type SyncResult = { collections: SyncedCollection[]; products: SyncedProduct[]; currency?: string; rate?: number };
+
+/** Moeda do site: a que a loja indicou (Shopify ligada) ou a do carrinho público (/cart.js). */
+async function siteCurrency(origin: string, given: string | null) {
+  if (given && /^[A-Z]{3}$/.test(given)) return given;
+  const cart = await getJson<{ currency?: string }>(`${origin}/cart.js`).catch(() => null);
+  return cart?.currency && /^[A-Z]{3}$/.test(cart.currency) ? cart.currency : null;
+}
+
+/** Câmbio de hoje para euros (1 se já for EUR). */
+async function eurRate(currency: string) {
+  if (currency === "EUR") return 1;
+  const res = await fetch(`https://api.frankfurter.dev/v1/latest?base=${encodeURIComponent(currency)}&symbols=EUR`, { signal: AbortSignal.timeout(15000) });
+  const body = res.ok ? ((await res.json()) as { rates?: { EUR?: number } }) : null;
+  const rate = body?.rates?.EUR;
+  if (!rate || !Number.isFinite(rate)) throw new Error(`Não consegui obter o câmbio ${currency} → EUR. Tenta outra vez mais tarde.`);
+  return rate;
+}
 
 const MAX_PAGES = 20;
 const MAX_COLLECTIONS = 150;
@@ -65,7 +83,8 @@ const toItem = (p: ShopifyProduct): SyncedProduct => {
 };
 
 export async function GET(request: Request) {
-  const origin = storeOrigin(new URL(request.url).searchParams.get("store"));
+  const params = new URL(request.url).searchParams;
+  const origin = storeOrigin(params.get("store"));
   if (!origin) return NextResponse.json({ error: "Link da loja inválido." }, { status: 400 });
 
   const test = await getJson<{ collections?: unknown[] }>(`${origin}/collections.json?limit=1`).catch(() => null);
@@ -94,9 +113,21 @@ export async function GET(request: Request) {
   const all = await allPages<ShopifyProduct>(`${origin}/products.json`, "products").catch(() => []);
   all.forEach((p) => products.set(p.handle, toItem(p)));
 
+  // Preços em euros: converte da moeda da loja com o câmbio do dia.
+  const currency = await siteCurrency(origin, (params.get("currency") ?? "").toUpperCase() || null);
+  let rate = 1;
+  try {
+    rate = currency ? await eurRate(currency) : 1;
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Sem câmbio." }, { status: 502 });
+  }
+  const converted = [...products.values()].map((p) => ({ ...p, priceOriginal: p.price, price: p.price === null ? null : Math.round(p.price * rate * 100) / 100 }));
+
   const result: SyncResult = {
     collections: collections.filter((c) => c.handle !== "all"),
-    products: [...products.values()],
+    products: converted,
+    currency: currency ?? "EUR",
+    rate,
   };
   return NextResponse.json(result);
 }

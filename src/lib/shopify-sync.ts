@@ -777,3 +777,17 @@ export async function fetchProductSalesByCountry(link: ShopifyLinkRow, db: Supab
     .filter((r) => r.sales > 0 || r.units > 0);
   return { sales, currency: (shop.shop.currencyCode ?? "EUR").toUpperCase() };
 }
+
+/** Moeda e plano Shopify da loja ligada (só leitura). */
+export async function fetchShopInfo(link: ShopifyLinkRow, db: SupabaseClient) {
+  const gql = client(link.shop_domain, await accessToken(link, db));
+  type Info = { shop: { currencyCode: string; plan: { publicDisplayName?: string | null; shopifyPlus?: boolean } | null } };
+  let data: Info;
+  try {
+    data = await gql<Info>(`{ shop { currencyCode plan { publicDisplayName shopifyPlus } } }`);
+  } catch {
+    // Versões antigas da API não têm publicDisplayName.
+    data = await gql<Info>(`{ shop { currencyCode plan { shopifyPlus } } }`);
+  }
+  return { currency: (data.shop.currencyCode ?? "EUR").toUpperCase(), plan: data.shop.plan?.publicDisplayName ?? null, plus: !!data.shop.plan?.shopifyPlus };
+}
