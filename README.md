@@ -20,6 +20,10 @@ Plataforma web para acompanhar os dados do negócio de e-commerce num só sítio
 | Product Feed | Produtos para Google Merchant Center e Meta: importação do CSV da Shopify, validação dos campos obrigatórios e exportação CSV por canal |
 | Week / Monthly Reports | Resumo por semana ou mês: receita, custos, ROAS, lucro, reembolsos, despesas, lucro final e reports enviados |
 
+## App Shopify (FirstView Analytics)
+
+A pasta [`shopify-app/`](shopify-app/README.md) tem uma app Shopify embebida, só de leitura, que mostra revenue diária, AOV, CVR, sessões e top produtos dentro do admin de cada loja. É independente do resto da plataforma (instalação e alojamento próprios).
+
 ## Tecnologias
 
 | Camada | Ferramenta |

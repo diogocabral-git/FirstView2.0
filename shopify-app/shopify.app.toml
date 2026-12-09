@@ -1,0 +1,25 @@
+# Configuração da app FirstView Analytics (só leitura).
+# O client_id é preenchido por `npm run config:link` (liga este código à app criada no Dev Dashboard).
+client_id = ""
+name = "FirstView Analytics"
+embedded = true
+
+[access_scopes]
+# APENAS permissões de leitura. A app nunca altera nada na loja.
+# read_reports  -> ShopifyQL (vendas, sessões, taxa de conversão)
+# read_orders   -> encomendas
+# read_products -> produtos
+scopes = "read_reports,read_orders,read_products"
+
+[webhooks]
+api_version = "2026-10"
+
+  # Tratado em: /app/routes/webhooks.app.uninstalled.tsx
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = ["app/uninstalled"]
+
+  # Tratado em: /app/routes/webhooks.app.scopes_update.tsx
+  [[webhooks.subscriptions]]
+  topics = [ "app/scopes_update" ]
+  uri = "/webhooks/app/scopes_update"
