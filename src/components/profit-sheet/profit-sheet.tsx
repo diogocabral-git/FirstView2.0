@@ -59,7 +59,7 @@ const columns: Column[] = [
   { key: "netRev", group: "revenue", label: "Receita líq.", hint: "Total vendido (receita bruta) − reembolsos; os descontos não se tiram", cell: (_, r) => fmtMoney(r.netRev), total: (t) => fmtMoney(t.netRev) },
   { key: "reversals", group: "revenue", label: "Reembolsos", input: { field: "reversals", source: "shopify" }, total: (t) => fmtMoney(t.reversals) },
   { key: "orders", group: "revenue", label: "Encomendas", input: { field: "orders", source: "shopify", integer: true }, total: (t) => fmtInt(t.orders) },
-  { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda, introduzido por ti", input: { field: "aov", source: "manual" }, total: (t) => fmtMoney(t.aov) },
+  { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda, lido da Shopify", input: { field: "aov", source: "shopify" }, total: (t) => fmtMoney(t.aov) },
 
   { key: "cogs", group: "costs", label: "COGS", input: { field: "cogs", source: "manual" }, total: (t) => fmtMoney(t.cogs) },
   { key: "cogPct", group: "costs", label: "COGS %", hint: "COGS / receita líquida", cell: (_, r) => fmtPct(r.cogPct), total: (t) => fmtPct(t.cogPct) },

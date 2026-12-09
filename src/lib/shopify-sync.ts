@@ -28,7 +28,7 @@ export type ShopifyLinkRow = {
 export const SCOPES = "read_orders,read_reports,read_shopify_payments_disputes";
 
 /** Valores da Shopify de um dia (só os campos que a ligação preenche). */
-export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; atc?: number | null; cogs?: number | null };
+export type ShopifyDay = { date: string; gross: number; discounts: number; reversals: number; orders: number; sessions: number | null; atc?: number | null; aov?: number | null; cogs?: number | null };
 
 // ---------- encriptação das credenciais ----------
 
@@ -203,7 +203,10 @@ async function salesFromReports(gql: Gql, from: string, to: string) {
   const out = new Map<string, Omit<ShopifyDay, "sessions">>();
   let rows: Record<string, unknown>[];
   try {
-    rows = await shopifyQl(gql, `FROM sales SHOW gross_sales, discounts, returns, orders TIMESERIES day SINCE ${from} UNTIL ${to} ORDER BY day ASC`);
+    const range = `TIMESERIES day SINCE ${from} UNTIL ${to} ORDER BY day ASC`;
+    // AOV lido da Shopify (average_order_value); se a versão não o tiver, calcula-se.
+    rows = await shopifyQl(gql, `FROM sales SHOW gross_sales, discounts, returns, orders, average_order_value ${range}`)
+      .catch(() => shopifyQl(gql, `FROM sales SHOW gross_sales, discounts, returns, orders ${range}`));
   } catch (e) {
     if (!(e instanceof ShopifyError) || !/orders/i.test(e.message)) throw e;
     // Versões em que "orders" não está nas vendas: contar à parte.
@@ -223,6 +226,7 @@ async function salesFromReports(gql: Gql, from: string, to: string) {
       discounts: round2(Math.abs(num(r.discounts))),
       reversals: round2(Math.max(0, Math.abs(num(r.returns)) - e.reversals)),
       orders: Math.round(num(r.orders)),
+      ...(r.average_order_value !== undefined && r.average_order_value !== null ? { aov: round2(num(r.average_order_value)) } : {}),
     });
   }
   return out;
@@ -348,12 +352,13 @@ type OrdersPage = { orders: { pageInfo: { hasNextPage: boolean; endCursor: strin
  * por unidade, como no Product Feed). Os produtos encontram-se pelo handle ou, sem ele, pelo nome.
  * Devolve null se a loja ainda não tiver custos no Product Feed.
  */
-/** Reembolsos reais: dinheiro devolvido a clientes, no dia do reembolso (fuso da loja).
- * Edições e cancelamentos sem dinheiro devolvido (reembolsos de 0) não contam. */
+/** Reembolsos reais: dinheiro devolvido a clientes, no dia em que o reembolso foi feito (fuso da loja).
+ * Conta as transações de reembolso concluídas e as ainda pendentes no banco; as falhadas não contam.
+ * Edições e cancelamentos sem dinheiro devolvido não têm transação, por isso não contam. */
 async function refundsByDay(gql: Gql, from: string, to: string, timezone: string) {
   const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
   const since = new Date(Date.parse(`${from}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-  type Page = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { test: boolean; refunds: { createdAt: string; totalRefundedSet: { shopMoney: { amount: string } } | null }[] }[] } };
+  type Page = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { test: boolean; refunds: { createdAt: string; transactions: { nodes: { kind: string; status: string; amountSet: { shopMoney: { amount: string } } | null }[] } }[] }[] } };
   const out = new Map<string, number>();
   let after: string | null = null;
   let retries = 0;
@@ -363,7 +368,7 @@ async function refundsByDay(gql: Gql, from: string, to: string, timezone: string
       data = await gql<Page>(`query($q: String!, $after: String) {
         orders(first: 100, after: $after, query: $q, sortKey: UPDATED_AT) {
           pageInfo { hasNextPage endCursor }
-          nodes { test refunds(first: 20) { createdAt totalRefundedSet { shopMoney { amount } } } }
+          nodes { test refunds(first: 20) { createdAt transactions(first: 10) { nodes { kind status amountSet { shopMoney { amount } } } } } }
         } }`, { q: `updated_at:>=${since}`, after });
     } catch (e) {
       if (/throttl/i.test(e instanceof Error ? e.message : "") && retries++ < 20) {
@@ -376,7 +381,9 @@ async function refundsByDay(gql: Gql, from: string, to: string, timezone: string
     for (const o of data.orders.nodes) {
       if (o.test) continue;
       for (const r of o.refunds ?? []) {
-        const amount = num(r.totalRefundedSet?.shopMoney.amount);
+        const amount = (r.transactions?.nodes ?? [])
+          .filter((t) => t.kind === "REFUND" && (t.status === "SUCCESS" || t.status === "PENDING"))
+          .reduce((sum, t) => sum + num(t.amountSet?.shopMoney.amount), 0);
         if (amount <= 0) continue;
         const date = fmt.format(new Date(r.createdAt));
         if (date < from || date > to) continue;
@@ -500,7 +507,7 @@ export async function fetchShopifyDays(link: ShopifyLinkRow, db: SupabaseClient,
     const rateOn = await eurRates(currency, from, to);
     out = days.map((d) => {
       const r = rateOn(d.date);
-      return { ...d, gross: round2(d.gross * r), discounts: round2(d.discounts * r), reversals: round2(d.reversals * r) };
+      return { ...d, gross: round2(d.gross * r), discounts: round2(d.discounts * r), reversals: round2(d.reversals * r), ...(typeof d.aov === "number" ? { aov: round2(d.aov * r) } : {}) };
     });
   }
   // COGS: custos do Product Feed (em euros, como lá aparecem) × produtos vendidos em cada dia.
@@ -573,7 +580,7 @@ export async function writeDays(db: SupabaseClient, ownerId: string, storeId: st
 export const aovOf = (gross: number, discounts: number, orders: number) => (orders > 0 ? Math.round(((gross - discounts) / orders) * 100) / 100 : undefined);
 
 export const toPatch = (d: ShopifyDay): DayPatch => {
-  const aov = aovOf(d.gross, d.discounts, d.orders);
+  const aov = typeof d.aov === "number" ? (d.orders > 0 ? d.aov : undefined) : aovOf(d.gross, d.discounts, d.orders);
   return {
     date: d.date, gross: d.gross, discounts: d.discounts, reversals: d.reversals, orders: d.orders,
     ...(aov !== undefined ? { aov } : {}), ...(d.sessions !== null ? { sessions: d.sessions } : {}),
