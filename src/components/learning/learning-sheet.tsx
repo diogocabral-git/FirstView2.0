@@ -9,6 +9,7 @@ import { FEED_KEY, type FeedProduct } from "@/lib/product-feed";
 import { fmtCur } from "@/components/cases/case-tracker";
 import { COLLECTIONS_KEY, SITE_KEY, groupProducts, noSite, type Collection, type SiteSync } from "@/components/product-feed/collections";
 import type { ProductCountrySale } from "@/lib/shopify-sync";
+import { LearningNotes } from "@/components/learning/learning-notes";
 
 // Learning sheet: as coleções que mais venderam em cada mercado (país) e em cada mês do ano.
 // Os meses importados da Shopify ficam gravados; também se podem juntar notas e entradas à mão.
@@ -25,9 +26,10 @@ export type LearningEntry = {
   source: "shopify" | "manual";
   notes: string;
 };
-type Learning = { entries: LearningEntry[]; imported: Record<string, string> };
+export type Learning = { entries: LearningEntry[]; imported: Record<string, string> };
 
-const KEY = "fv.v2.learning";
+export const LEARNING_KEY = "fv.v2.learning";
+const KEY = LEARNING_KEY;
 const empty = (): Learning => ({ entries: [], imported: {} });
 const TOP = 10;
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -86,8 +88,24 @@ export function toEntries(month: string, sales: ProductCountrySale[], currency: 
 
 export function LearningSheet() {
   const mounted = useMounted();
+  const [tab, setTab] = useState<"notes" | "stores">("notes");
   if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
-  return <Inner key={activeStoreId()} />;
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Learning sheet</h1>
+          <p className="text-muted-foreground">As coleções que funcionaram em cada mercado, nicho e altura do ano, nas tuas lojas e nos competitors.</p>
+        </div>
+        <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
+          {([["notes", "Coleções"], ["stores", "Performance das lojas"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setTab(k)} className={cn("rounded-md px-3 py-1.5 font-medium", tab === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
+          ))}
+        </div>
+      </div>
+      {tab === "notes" ? <LearningNotes /> : <Inner key={activeStoreId()} />}
+    </div>
+  );
 }
 
 function Inner() {
@@ -164,8 +182,8 @@ function Inner() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Learning sheet<span className="text-muted-foreground"> · {storeName}</span></h1>
-          <p className="text-muted-foreground">As coleções que mais venderam em cada mercado e em cada altura do ano.</p>
+          <h2 className="text-lg font-semibold">Performance · {storeName}</h2>
+          <p className="text-sm text-muted-foreground">Vendas da Shopify por coleção, mercado e mês, desta loja (muda a loja no seletor em cima).</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input type="month" value={importMonth} max={today.slice(0, 7)} onChange={(e) => setImportMonth(e.target.value)} className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm" />

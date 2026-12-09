@@ -18,7 +18,7 @@ export const ACTIVE_STORE_KEY = "fv.v2.activeStore";
 export const COMPANIES_KEY = "fv.v2.companies";
 export const BRAND_COMPANIES_KEY = "fv.v2.brands.companies";
 export const BRAND_STORES_KEY = "fv.v2.brands.stores";
-const GLOBAL_KEYS = new Set([STORES_KEY, ACTIVE_STORE_KEY, COMPANIES_KEY, "fv.v2.competitors", BRAND_COMPANIES_KEY, BRAND_STORES_KEY, "fv.v2.tasks", "fv.v2.team", "fv.v2.workhours", "fv.v2.research"]);
+const GLOBAL_KEYS = new Set([STORES_KEY, ACTIVE_STORE_KEY, COMPANIES_KEY, "fv.v2.competitors", BRAND_COMPANIES_KEY, BRAND_STORES_KEY, "fv.v2.tasks", "fv.v2.team", "fv.v2.workhours", "fv.v2.research", "fv.v2.learning.notes"]);
 
 /** Empresa concorrente: agrupa as lojas dela (ex.: Art Prestige LLC → Grace, Ingrid). */
 export type Company = { id: string; name: string; url?: string; niche?: string; country?: string; notes?: string; googleAdsUrl?: string; archived?: boolean };
