@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, LayoutGrid, List, Pencil, Plus, Search, Trash2, User } from "lucide-react";
+import { CalendarDays, Check, Store as StoreIcon, ChevronLeft, ChevronRight, LayoutGrid, List, Pencil, Plus, Search, Trash2, User } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useMounted, useStore } from "@/lib/store";
+import { useMounted, useStore, type Store } from "@/lib/store";
+import { useStores } from "@/components/cases/store-overview";
 import { addDays, dayShort, todayInLisbon } from "@/lib/dates";
 
 type Status = "todo" | "doing" | "done";
@@ -21,7 +22,16 @@ type Task = {
   createdAt: string;
   doneAt: string | null;
   checklist: { id: string; text: string; done: boolean }[];
+  /** Lojas a que a tarefa diz respeito (vazio = nenhuma em particular). */
+  stores?: string[];
 };
+
+/** Nomes das lojas de uma tarefa ("Todas as lojas" quando são todas). */
+function storeNames(ids: string[] | undefined, stores: Store[]) {
+  if (!ids?.length) return [];
+  if (stores.length > 1 && stores.every((s) => ids.includes(s.id))) return ["Todas as lojas"];
+  return ids.map((id) => stores.find((s) => s.id === id)?.name).filter((n): n is string => !!n);
+}
 
 const KEY = "fv.v2.tasks";
 const empty = (): Task[] => [];
@@ -53,12 +63,15 @@ function Inner() {
   const [editing, setEditing] = useState<Task | Status | null>(null);
   const [query, setQuery] = useState("");
   const [assignee, setAssignee] = useState("");
+  const [storeFilter, setStoreFilter] = useState("");
+  const { stores } = useStores();
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropOn, setDropOn] = useState<Status | null>(null);
 
   const people = [...new Set(tasks.map((t) => t.assignee).filter(Boolean))].sort();
   const filtered = tasks
     .filter((t) => !assignee || t.assignee === assignee)
+    .filter((t) => !storeFilter || (t.stores ?? []).includes(storeFilter))
     .filter((t) => !query || `${t.title} ${t.notes} ${t.category}`.toLowerCase().includes(query.toLowerCase()));
   const sorted = (list: Task[]) =>
     [...list].sort((a, b) => prioOrder[a.priority] - prioOrder[b.priority] || (a.due ?? "9999").localeCompare(b.due ?? "9999"));
@@ -101,6 +114,12 @@ function Inner() {
           <button onClick={() => setView("list")} className={cn("flex items-center gap-1.5 rounded-md px-3 py-1.5", view === "list" ? "bg-muted font-medium" : "text-muted-foreground")}><List className="size-4" /> Lista</button>
         </div>
         <div className="flex items-center gap-2">
+          {stores.length > 1 && (
+            <select value={storeFilter} onChange={(e) => setStoreFilter(e.target.value)} className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm">
+              <option value="">Todas as lojas</option>
+              {stores.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+            </select>
+          )}
           {people.length > 0 && (
             <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm">
               <option value="">Todas as pessoas</option>
@@ -119,6 +138,7 @@ function Inner() {
           initial={typeof editing === "string" ? null : editing}
           defaultStatus={typeof editing === "string" ? editing : editing.status}
           people={people}
+          stores={stores}
           today={today}
           onSave={save}
           onCancel={() => setEditing(null)}
@@ -143,7 +163,7 @@ function Inner() {
                 </div>
                 <div className="flex-1 space-y-2 px-3 pb-3">
                   {items.map((t) => (
-                    <TaskCard key={t.id} t={t} today={today} onDragStart={() => setDragId(t.id)} onEdit={() => setEditing(t)} onMove={(s) => move(t.id, s)} onDelete={() => remove(t.id)} onToggleCheck={(id) => setTasks((prev) => prev.map((x) => (x.id === t.id ? { ...x, checklist: x.checklist.map((c) => (c.id === id ? { ...c, done: !c.done } : c)) } : x)))} />
+                    <TaskCard key={t.id} t={t} today={today} stores={stores} onDragStart={() => setDragId(t.id)} onEdit={() => setEditing(t)} onMove={(s) => move(t.id, s)} onDelete={() => remove(t.id)} onToggleCheck={(id) => setTasks((prev) => prev.map((x) => (x.id === t.id ? { ...x, checklist: x.checklist.map((c) => (c.id === id ? { ...c, done: !c.done } : c)) } : x)))} />
                   ))}
                   {items.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{col.key === "todo" && !tasks.length ? "Sem tarefas ainda." : "Arrasta tarefas para aqui."}</p>}
                 </div>
@@ -157,12 +177,12 @@ function Inner() {
             <thead className="text-muted-foreground">
               <tr className="border-b border-border">
                 <th className="w-10" />
-                {["Tarefa", "Categoria", "Prioridade", "Prazo", "Responsável", "Estado"].map((h) => <th key={h} className="px-4 py-2.5 text-left font-medium">{h}</th>)}
+                {["Tarefa", "Lojas", "Categoria", "Prioridade", "Prazo", "Responsável", "Estado"].map((h) => <th key={h} className="px-4 py-2.5 text-left font-medium">{h}</th>)}
                 <th />
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 && <tr><td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">Sem tarefas.</td></tr>}
+              {filtered.length === 0 && <tr><td colSpan={9} className="px-4 py-12 text-center text-muted-foreground">Sem tarefas.</td></tr>}
               {[...sorted(filtered.filter((t) => t.status !== "done")), ...filtered.filter((t) => t.status === "done")].map((t) => {
                 const late = t.status !== "done" && t.due && t.due < today;
                 return (
@@ -173,6 +193,7 @@ function Inner() {
                       </button>
                     </td>
                     <td className={cn("px-4 py-2.5", t.status === "done" && "text-muted-foreground line-through")}>{t.title}</td>
+                    <td className="px-4 py-2.5 text-muted-foreground">{storeNames(t.stores, stores).join(", ") || "—"}</td>
                     <td className="px-4 py-2.5 text-muted-foreground">{t.category || "—"}</td>
                     <td className="px-4 py-2.5"><PriorityBadge p={t.priority} /></td>
                     <td className={cn("px-4 py-2.5", late && "text-red-400")}>{t.due ? (t.due === today ? "Hoje" : dayShort(t.due)) : "—"}</td>
@@ -204,9 +225,10 @@ function PriorityBadge({ p }: { p: Priority }) {
   return <span className={cn("rounded px-1.5 py-0.5 text-xs font-medium", pr.cls)}>{pr.label}</span>;
 }
 
-function TaskCard({ t, today, onDragStart, onEdit, onMove, onDelete, onToggleCheck }: {
+function TaskCard({ t, today, stores, onDragStart, onEdit, onMove, onDelete, onToggleCheck }: {
   t: Task;
   today: string;
+  stores: Store[];
   onDragStart: () => void;
   onEdit: () => void;
   onMove: (s: Status) => void;
@@ -236,6 +258,7 @@ function TaskCard({ t, today, onDragStart, onEdit, onMove, onDelete, onToggleChe
         </ul>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {storeNames(t.stores, stores).map((n) => <span key={n} className="flex items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 text-primary"><StoreIcon className="size-3" />{n}</span>)}
         {t.category && <span className="rounded bg-muted px-1.5 py-0.5">{t.category}</span>}
         {t.due && <span className={cn("flex items-center gap-1", late && "text-red-400", t.due === today && t.status !== "done" && "text-amber-400")}><CalendarDays className="size-3" />{t.due === today ? "Hoje" : dayShort(t.due)}</span>}
         {t.assignee && <span className="flex items-center gap-1"><User className="size-3" />{t.assignee}</span>}
@@ -252,8 +275,9 @@ function TaskCard({ t, today, onDragStart, onEdit, onMove, onDelete, onToggleChe
 
 const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
 
-function TaskForm({ initial, defaultStatus, people, today, onSave, onCancel }: {
+function TaskForm({ initial, defaultStatus, people, stores, today, onSave, onCancel }: {
   initial: Task | null;
+  stores: Store[];
   defaultStatus: Status;
   people: string[];
   today: string;
@@ -263,7 +287,7 @@ function TaskForm({ initial, defaultStatus, people, today, onSave, onCancel }: {
   const [t, setT] = useState<Task>(
     initial ?? {
       id: uid(), title: "", notes: "", status: defaultStatus, priority: "medium", due: null, assignee: "",
-      category: "", createdAt: today, doneAt: null, checklist: [],
+      category: "", createdAt: today, doneAt: null, checklist: [], stores: [],
     },
   );
   const [item, setItem] = useState("");
@@ -305,6 +329,31 @@ function TaskForm({ initial, defaultStatus, people, today, onSave, onCancel }: {
             {categories.map((c) => <option key={c}>{c}</option>)}
           </select>
         </label>
+        <div className="space-y-2 text-sm sm:col-span-2 lg:col-span-4">
+          <span className="text-muted-foreground">Lojas</span>
+          {(() => {
+            const chosen = t.stores ?? [];
+            const all = stores.length > 0 && stores.every((st) => chosen.includes(st.id));
+            const chip = (on: boolean) => cn("flex items-center gap-1.5 rounded-lg border px-3 py-1.5", on ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground");
+            return (
+              <div className="flex flex-wrap gap-2">
+                {stores.length > 1 && (
+                  <button type="button" onClick={() => set("stores", all ? [] : stores.map((st) => st.id))} className={chip(all)}>
+                    {all && <Check className="size-3.5" />} Todas as lojas
+                  </button>
+                )}
+                {stores.map((st) => {
+                  const on = chosen.includes(st.id);
+                  return (
+                    <button key={st.id} type="button" onClick={() => set("stores", on ? chosen.filter((x) => x !== st.id) : [...chosen, st.id])} className={chip(on)}>
+                      {on && <Check className="size-3.5" />} {st.name}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
         <label className="flex flex-col gap-1 text-sm sm:col-span-2 lg:col-span-4">
           <span className="text-muted-foreground">Notas</span>
           <textarea rows={2} value={t.notes} onChange={(e) => set("notes", e.target.value)} className={inputCls} />
