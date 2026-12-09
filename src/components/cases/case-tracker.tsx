@@ -146,6 +146,8 @@ function Inner({ config }: { config: CaseConfig }) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CaseRecord | "new" | null>(null);
   const router = useRouter();
+  // Nas disputas só o nº da encomenda abre o caso (a linha não é clicável).
+  const orderLinkOnly = config.kind === "disputes";
   const openCase = (id: string) => router.push(`${caseHref(config)}#${encodeURIComponent(id)}`);
   const [log, setLog] = useStore<CaseLog>(logKey(config), emptyLog);
   const username = useAuthorName();
@@ -402,14 +404,16 @@ function Inner({ config }: { config: CaseConfig }) {
                 {visible.map((r) => {
                   const st = statusOf(r.status);
                   return (
-                    <tr key={r.id} onClick={() => openCase(r.id)} className="group cursor-pointer border-b border-border last:border-0 hover:bg-muted/40">
+                    <tr key={r.id} onClick={orderLinkOnly ? undefined : () => openCase(r.id)} className={cn("group border-b border-border last:border-0 hover:bg-muted/40", !orderLinkOnly && "cursor-pointer")}>
                       <td className="whitespace-nowrap px-4 py-2.5">{dayShort(r.date)}</td>
                       {tableFields.map((f) => {
                         const v = r[f.key];
                         const overdue = (f.key === config.deadlineField && st.open && typeof v === "string" && v && v < today) || (f.key === "threat" && v === "Sim");
                         return (
                           <td key={f.key} className={cn("px-4 py-2.5", isNum(f.type) && "text-right tabular-nums", overdue && "text-red-400")}>
-                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : f.key === config.deadlineField && st.open && typeof v === "string" ? <DueCell due={v} today={today} /> : f.type === "money" ? fmtCur(Number(v), curOf(config, r)) : f.type === "percent" ? fmtPercent(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
+                            {v === null || v === "" || v === undefined ? <span className="text-muted-foreground/50">—</span> : orderLinkOnly && f.key === "order" ? (
+                              <Link href={`${caseHref(config)}#${encodeURIComponent(r.id)}`} className="font-medium text-primary underline-offset-2 hover:underline">{String(v)}</Link>
+                            ) : f.key === config.deadlineField && st.open && typeof v === "string" ? <DueCell due={v} today={today} /> : f.type === "money" ? fmtCur(Number(v), curOf(config, r)) : f.type === "percent" ? fmtPercent(Number(v)) : f.type === "date" ? dayShort(String(v)) : String(v)}
                           </td>
                         );
                       })}
