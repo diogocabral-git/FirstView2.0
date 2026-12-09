@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sheetExportUrl } from "@/lib/cost-sheets-core";
 
 // Lê uma Google Sheet partilhada ("qualquer pessoa com o link") como Excel, com todas as abas.
 // Corre no servidor porque o browser não pode pedir o ficheiro diretamente à Google.
@@ -6,21 +7,8 @@ import { NextResponse } from "next/server";
 
 export const maxDuration = 30;
 
-function exportUrl(raw: string | null) {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw.trim());
-    if (url.protocol !== "https:" || url.hostname !== "docs.google.com") return null;
-    const id = url.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/)?.[1];
-    if (!id) return null;
-    return `https://docs.google.com/spreadsheets/d/${id}/export?format=xlsx`;
-  } catch {
-    return null;
-  }
-}
-
 export async function GET(req: Request) {
-  const target = exportUrl(new URL(req.url).searchParams.get("url"));
+  const target = sheetExportUrl(new URL(req.url).searchParams.get("url"));
   if (!target) return NextResponse.json({ error: "O link tem de ser de uma Google Sheet (docs.google.com/spreadsheets/…)." }, { status: 400 });
   try {
     const res = await fetch(target, { redirect: "follow", cache: "no-store" });

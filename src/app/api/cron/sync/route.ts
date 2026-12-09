@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { integrations, type IntegrationConnection } from "@/lib/integrations";
 import { createServiceClient } from "@/lib/supabase/server";
 import { lastFullDay, syncLink, type ShopifyLinkRow } from "@/lib/shopify-sync";
+import { recheckAllCostSheets } from "@/lib/cost-sheets-server";
 
 export const maxDuration = 300;
 
@@ -42,6 +43,9 @@ export async function GET(request: Request) {
     }),
   );
 
+  // Sheets de custos do Product Feed: lidas todos os dias, antes da Shopify, para o COGS usar os custos novos.
+  const costSheets = await recheckAllCostSheets(supabase).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+
   // Profit Sheet ← Shopify (só leitura): últimos 3 dias de cada loja ligada, no fuso da loja.
   const { data: links } = await supabase.from("shopify_links").select("*").eq("pending", false);
   const shopify = await Promise.allSettled(
@@ -57,6 +61,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     range,
     results: results.map((r) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) })),
+    costSheets,
     shopify: shopify.map((r) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) })),
   });
 }

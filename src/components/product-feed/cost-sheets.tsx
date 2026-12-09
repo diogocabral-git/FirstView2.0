@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { activeStoreId, useStore } from "@/lib/store";
 import { parseCsv, type FeedProduct } from "@/lib/product-feed";
 import {
-  FIELDS, RECHECK_DAYS, SHEETS_KEY, applyCosts, evaluate, fetchSheetTabs, guessMapping, matcher, mergeTabs, readXlsxTabs, recheckSheet, splitHeader,
+  FIELDS, SHEETS_KEY, applyCosts, evaluate, fetchSheetTabs, guessMapping, matcher, mergeTabs, readXlsxTabs, recheckSheet, splitHeader,
   type Applied, type Tab, type CostSheet, type Item, type Mapping,
 } from "@/lib/cost-sheets";
 import { askConfirm } from "@/components/ui/dialog";
@@ -142,7 +142,7 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
                 <div className="text-xs text-muted-foreground">
                   {s.matched} produto{s.matched === 1 ? "" : "s"} com cotação{s.total > s.matched ? ` · ${s.total - s.matched} sem produto na loja` : ""}
                   {" · "}lida a {new Date(s.checkedAt ?? s.addedAt).toLocaleDateString("pt-PT")}
-                  {s.url && ` · volta a ler de ${RECHECK_DAYS} em ${RECHECK_DAYS} dias`}
+                  {s.url && " · lida outra vez todos os dias às 00:10"}
                 </div>
               </div>
               {!!s.changes?.length && (
