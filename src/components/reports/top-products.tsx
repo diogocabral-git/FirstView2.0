@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Loader2 } from "lucide-react";
 import { ALL_STORES, activeStoreId } from "@/lib/store";
 import { useStores } from "@/components/cases/store-overview";
 import { collectionsFinder } from "@/components/learning/learning-sheet";
@@ -20,7 +20,7 @@ export function TopProducts({ from, to, page, label }: { from: string; to: strin
   const key = `${ids.join(",")}|${from}|${to}`;
   const [state, setState] = useState<{ key: string; rows: Row[]; linked: number; error: string | null } | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const [collection, setCollection] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -46,8 +46,8 @@ export function TopProducts({ from, to, page, label }: { from: string; to: strin
   const collectionUnits = new Map<string, number>();
   for (const r of allRows) for (const c of r.collections.length ? r.collections : ["Sem coleção"]) collectionUnits.set(c, (collectionUnits.get(c) ?? 0) + r.units);
   const collectionList = [...collectionUnits.entries()].sort((a, b) => b[1] - a[1]);
-  const chosen = collectionUnits.has(collection) ? collection : "";
-  const rows = chosen ? allRows.filter((r) => (r.collections.length ? r.collections : ["Sem coleção"]).includes(chosen)) : allRows;
+  const chosen = picked.filter((c) => collectionUnits.has(c));
+  const rows = chosen.length ? allRows.filter((r) => (r.collections.length ? r.collections : ["Sem coleção"]).some((c) => chosen.includes(c))) : allRows;
   const visible = showAll ? rows : rows.slice(0, 10);
   const max = Math.max(...rows.map((r) => r.units), 1);
 
@@ -56,12 +56,7 @@ export function TopProducts({ from, to, page, label }: { from: string; to: strin
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="font-medium">Produtos mais vendidos</h3>
         <div className="flex flex-wrap items-center gap-3">
-          {collectionList.length > 0 && (
-            <select value={chosen} onChange={(e) => setCollection(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-1.5 text-sm">
-              <option value="">Todas as coleções</option>
-              {collectionList.map(([c, u]) => <option key={c} value={c}>{c} ({u})</option>)}
-            </select>
-          )}
+          {collectionList.length > 0 && <CollectionPicker list={collectionList} chosen={chosen} onChange={setPicked} />}
           <span className="text-xs text-muted-foreground">{label} · unidades vendidas e vendas líquidas</span>
         </div>
       </div>
@@ -100,5 +95,45 @@ export function TopProducts({ from, to, page, label }: { from: string; to: strin
         </>
       )}
     </section>
+  );
+}
+
+/** Escolha de várias coleções de uma vez (nenhuma escolhida = todas). */
+function CollectionPicker({ list, chosen, onChange }: { list: [string, number][]; chosen: string[]; onChange: (v: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  const label = !chosen.length ? "Todas as coleções" : chosen.length === 1 ? chosen[0] : `${chosen.length} coleções`;
+  const toggle = (c: string) => onChange(chosen.includes(c) ? chosen.filter((x) => x !== c) : [...chosen, c]);
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-sm">
+        <span className="max-w-48 truncate">{label}</span>
+        <ChevronDown className="size-4 text-muted-foreground" />
+      </button>
+      {open && (
+        <div className="absolute right-0 z-20 mt-1 max-h-80 w-64 overflow-auto rounded-lg border border-border bg-card p-1 shadow-lg">
+          <button type="button" onClick={() => onChange([])} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted">
+            <span className={`flex size-4 items-center justify-center rounded border ${!chosen.length ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}>{!chosen.length && <Check className="size-3" />}</span>
+            Todas as coleções
+          </button>
+          {list.map(([c, u]) => {
+            const on = chosen.includes(c);
+            return (
+              <button key={c} type="button" onClick={() => toggle(c)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted">
+                <span className={`flex size-4 shrink-0 items-center justify-center rounded border ${on ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}>{on && <Check className="size-3" />}</span>
+                <span className="flex-1 truncate">{c}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{u}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
