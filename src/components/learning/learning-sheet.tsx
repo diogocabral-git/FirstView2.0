@@ -57,7 +57,18 @@ export function collectionsFinder(storeId: string) {
     for (const k of keysByTitle.get(norm(title)) ?? []) for (const c of byKey.get(k) ?? []) out.add(c);
     return [...out];
   };
-  return { of, names: [...names].sort((a, b) => a.localeCompare(b)) };
+  // Links para abrir o produto e as coleções no site da loja.
+  const origin = (() => {
+    try { return site.url ? new URL(site.url.startsWith("http") ? site.url : `https://${site.url}`).origin : ""; } catch { return ""; }
+  })();
+  const siteHandles = new Map((site.data?.products ?? []).map((p) => [norm(p.title), p.handle]));
+  const collectionUrl = new Map((site.data?.collections ?? []).map((c) => [c.title, `${origin}/collections/${encodeURIComponent(c.handle)}`]));
+  const productUrl = (title: string) => {
+    const h = siteHandles.get(norm(title));
+    return origin && h ? `${origin}/products/${encodeURIComponent(h)}` : null;
+  };
+  const collectionLink = (name: string) => (origin ? collectionUrl.get(name) ?? null : null);
+  return { of, names: [...names].sort((a, b) => a.localeCompare(b)), productUrl, collectionLink };
 }
 
 /** Junta as vendas por produto em vendas por coleção, por país; fica com as TOP coleções de cada país. */

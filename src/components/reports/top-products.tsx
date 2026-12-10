@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Loader2 } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Loader2 } from "lucide-react";
 import { ALL_STORES, activeStoreId } from "@/lib/store";
 import { useStores } from "@/components/cases/store-overview";
 import { collectionsFinder } from "@/components/learning/learning-sheet";
@@ -10,7 +10,7 @@ import type { TopProduct } from "@/lib/shopify-sync";
 
 // Produtos mais vendidos no dia (Daily Reports) ou na semana (Week Reports), com as coleções de cada um.
 
-type Row = TopProduct & { collections: string[]; store?: string };
+type Row = TopProduct & { collections: string[]; store?: string; url: string | null; collectionUrls: Record<string, string> };
 type Res = { products?: TopProduct[]; linked?: boolean; error?: string };
 
 export function TopProducts({ from, to, page, label }: { from: string; to: string; page: "/daily-reports" | "/week-reports"; label: string }) {
@@ -30,7 +30,12 @@ export function TopProducts({ from, to, page, label }: { from: string; to: strin
         .catch(() => ({ error: "Não foi possível ligar ao servidor." }) as Res);
       const find = collectionsFinder(id);
       const name = stores.find((s) => s.id === id)?.name;
-      return { res, rows: (res.products ?? []).map((p) => ({ ...p, collections: find.of(p.title), store: ids.length > 1 ? name : undefined })) };
+      return { res, rows: (res.products ?? []).map((p) => {
+        const collections = find.of(p.title);
+        const collectionUrls: Record<string, string> = {};
+        for (const c of collections) { const u = find.collectionLink(c); if (u) collectionUrls[c] = u; }
+        return { ...p, collections, collectionUrls, url: find.productUrl(p.title), store: ids.length > 1 ? name : undefined };
+      }) };
     })).then((all) => {
       if (!alive) return;
       const rows = all.flatMap((x) => x.rows).sort((a, b) => b.units - a.units || b.sales - a.sales);
@@ -75,10 +80,21 @@ export function TopProducts({ from, to, page, label }: { from: string; to: strin
               <li key={`${r.store ?? ""}|${r.title}`} title={`${r.title}: ${r.units} unidades · ${fmtMoney(r.sales)} · ${r.orders} encomendas`}>
                 <div className="mb-1 flex justify-between gap-3 text-sm">
                   <div className="min-w-0">
-                    <div className="truncate">{r.title}</div>
-                    <div className="truncate text-xs text-muted-foreground">
-                      {r.store && <span className="mr-1 rounded bg-muted px-1.5 py-0.5">{r.store}</span>}
-                      {r.collections.length ? r.collections.join(" · ") : "Sem coleção"}
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate">{r.title}</span>
+                      {r.url && (
+                        <a href={r.url} target="_blank" rel="noopener noreferrer" title="Abrir o produto na loja" className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs text-primary hover:bg-primary/10">
+                          Produto <ExternalLink className="size-3" />
+                        </a>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                      {r.store && <span className="rounded bg-muted px-1.5 py-0.5">{r.store}</span>}
+                      {r.collections.length ? r.collections.map((c) => (
+                        r.collectionUrls[c] ? (
+                          <a key={c} href={r.collectionUrls[c]} target="_blank" rel="noopener noreferrer" title="Abrir a coleção na loja" className="inline-flex items-center gap-1 text-primary hover:underline">{c} <ExternalLink className="size-3" /></a>
+                        ) : <span key={c}>{c}</span>
+                      )) : "Sem coleção"}
                     </div>
                   </div>
                   <span className="shrink-0 tabular-nums text-muted-foreground"><span className="font-medium text-foreground">{fmtMoney(r.sales)}</span> · {r.units}</span>
