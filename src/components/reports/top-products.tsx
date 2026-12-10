@@ -20,6 +20,7 @@ export function TopProducts({ from, to, page, label }: { from: string; to: strin
   const key = `${ids.join(",")}|${from}|${to}`;
   const [state, setState] = useState<{ key: string; rows: Row[]; linked: number; error: string | null } | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [collection, setCollection] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -40,7 +41,13 @@ export function TopProducts({ from, to, page, label }: { from: string; to: strin
   }, [key]);
 
   const ready = state?.key === key;
-  const rows = ready ? state.rows : [];
+  const allRows = ready ? state.rows : [];
+  // Coleções dos produtos vendidos no período, das que venderam mais unidades para as que venderam menos.
+  const collectionUnits = new Map<string, number>();
+  for (const r of allRows) for (const c of r.collections.length ? r.collections : ["Sem coleção"]) collectionUnits.set(c, (collectionUnits.get(c) ?? 0) + r.units);
+  const collectionList = [...collectionUnits.entries()].sort((a, b) => b[1] - a[1]);
+  const chosen = collectionUnits.has(collection) ? collection : "";
+  const rows = chosen ? allRows.filter((r) => (r.collections.length ? r.collections : ["Sem coleção"]).includes(chosen)) : allRows;
   const visible = showAll ? rows : rows.slice(0, 10);
   const max = Math.max(...rows.map((r) => r.units), 1);
 
@@ -48,15 +55,23 @@ export function TopProducts({ from, to, page, label }: { from: string; to: strin
     <section className="rounded-xl border border-border bg-card p-5">
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="font-medium">Produtos mais vendidos</h3>
-        <span className="text-xs text-muted-foreground">{label} · unidades vendidas e vendas líquidas</span>
+        <div className="flex flex-wrap items-center gap-3">
+          {collectionList.length > 0 && (
+            <select value={chosen} onChange={(e) => setCollection(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-1.5 text-sm">
+              <option value="">Todas as coleções</option>
+              {collectionList.map(([c, u]) => <option key={c} value={c}>{c} ({u})</option>)}
+            </select>
+          )}
+          <span className="text-xs text-muted-foreground">{label} · unidades vendidas e vendas líquidas</span>
+        </div>
       </div>
       {!ready ? (
         <div className="flex h-32 items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 size-4 animate-spin" /> A ler as vendas da Shopify…</div>
-      ) : state.error && !rows.length ? (
+      ) : state.error && !allRows.length ? (
         <p className="text-sm text-red-400">{state.error}</p>
       ) : !state.linked ? (
         <p className="text-sm text-muted-foreground">Esta loja ainda não está ligada à Shopify. Liga-a na Profit Sheet para veres os produtos mais vendidos.</p>
-      ) : !rows.length ? (
+      ) : !allRows.length ? (
         <p className="py-8 text-center text-sm text-muted-foreground">Sem vendas neste período.</p>
       ) : (
         <>
