@@ -38,7 +38,7 @@ const monthLabel = (ym: string) => `${MONTHS_SHORT[Number(ym.slice(5, 7)) - 1]} 
 const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
 
 /** Coleções de cada produto (pelo nome), como no Product Feed. */
-function collectionsFinder(storeId: string) {
+export function collectionsFinder(storeId: string) {
   const products = readStoreFor<FeedProduct[]>(FEED_KEY, storeId, () => []);
   const site = readStoreFor<SiteSync>(SITE_KEY, storeId, noSite);
   const own = readStoreFor<Collection[]>(COLLECTIONS_KEY, storeId, () => []);

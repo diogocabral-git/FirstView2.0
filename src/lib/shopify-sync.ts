@@ -791,3 +791,27 @@ export async function fetchShopInfo(link: ShopifyLinkRow, db: SupabaseClient) {
   }
   return { currency: (data.shop.currencyCode ?? "EUR").toUpperCase(), plan: data.shop.plan?.publicDisplayName ?? null, plus: !!data.shop.plan?.shopifyPlus };
 }
+
+export type TopProduct = { title: string; sales: number; units: number; orders: number };
+
+/** Produtos mais vendidos num período (vendas líquidas, já em euros). Só leitura. */
+export async function fetchTopProducts(link: ShopifyLinkRow, db: SupabaseClient, from: string, to: string) {
+  const gql = client(link.shop_domain, await accessToken(link, db));
+  const shop = await gql<{ shop: { currencyCode: string } }>(`{ shop { currencyCode } }`);
+  const currency = (shop.shop.currencyCode ?? "EUR").toUpperCase();
+  let rows: Record<string, string | number | null>[] = [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rows = await shopifyQl(gql, `FROM sales SHOW net_sales, net_items_sold, orders GROUP BY product_title SINCE ${from} UNTIL ${to} ORDER BY net_items_sold DESC LIMIT 100`);
+      break;
+    } catch (e) {
+      if (!/throttl/i.test(e instanceof Error ? e.message : "") || attempt >= 10) throw e;
+      await sleep(2000);
+    }
+  }
+  const rate = currency === "EUR" ? 1 : (await eurRates(currency, from, to))(to);
+  const products: TopProduct[] = rows
+    .filter((r) => r.product_title && num(r.net_items_sold) > 0)
+    .map((r) => ({ title: String(r.product_title), sales: round2(num(r.net_sales) * rate), units: num(r.net_items_sold), orders: num(r.orders) }));
+  return { products, converted: currency !== "EUR" ? currency : null };
+}

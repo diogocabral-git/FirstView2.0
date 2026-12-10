@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { TopProducts } from "@/components/reports/top-products";
 import { cn } from "@/lib/utils";
 import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import { useMounted, useStoreTick } from "@/lib/store";
@@ -178,6 +179,8 @@ function WeekReportsInner() {
           </tbody>
         </table>
       </div>
+
+      <TopProducts from={week.from} to={week.to > today ? today : week.to} page="/week-reports" label={`Semana ${short(week.from)} – ${short(week.to)}`} />
     </div>
   );
 }

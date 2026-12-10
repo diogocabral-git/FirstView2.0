@@ -1,13 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { TopProducts } from "@/components/reports/top-products";
 import { ClipboardCopy, Download } from "lucide-react";
 import { PeriodSelect, periodDates, type Period } from "@/components/ui/range-picker";
 import { toBlob, toPng } from "html-to-image";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { useMounted, useStore, useStoreTick, readStore } from "@/lib/store";
-import { addDays, asDate, MONTHS_LONG, todayInLisbon, WEEKDAYS_LONG, weekdayShort } from "@/lib/dates";
+import { addDays, asDate, dayShort, MONTHS_LONG, todayInLisbon, WEEKDAYS_LONG, weekdayShort } from "@/lib/dates";
 import { computeDay, cvrOf, defaultFeeSettings, FEES_KEY, isTracked, blankMonth, monthStorageKey, type DayInput, type FeeSettings } from "@/lib/profit-sheet";
 import { fmtInt, fmtMoney, fmtPct } from "@/components/profit-sheet/format";
 
@@ -173,6 +174,8 @@ function DailyReportsInner() {
           </button>
         </div>
       </div>
+
+      <TopProducts from={date} to={date} page="/daily-reports" label={`Dia ${dayShort(date)}`} />
     </div>
   );
 }
