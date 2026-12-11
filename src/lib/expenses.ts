@@ -32,6 +32,22 @@ export type Subscription = {
 export const EXPENSES_KEY = "fv.v2.expenses";
 export const SUBSCRIPTIONS_KEY = "fv.v2.subscriptions";
 
+/**
+ * Despesas vistas a partir de uma loja: as dessa loja contam por inteiro, as de "todo o negócio"
+ * são repartidas por igual pelas lojas, as das outras lojas ficam de fora. Em "Todas as lojas" conta tudo.
+ */
+export function forStore<T extends { scope: string; amount: number }>(list: T[], active: string, storeIds: string[]): T[] {
+  if (active === "all") return list;
+  const n = Math.max(1, storeIds.length);
+  const out: T[] = [];
+  for (const x of list) {
+    const scope = x.scope || "business";
+    if (scope === active) out.push(x);
+    else if (scope === "business") out.push(n === 1 ? x : { ...x, amount: x.amount / n });
+  }
+  return out;
+}
+
 export const initialExpenses = (): Expense[] => [];
 export const initialSubscriptions = (): Subscription[] => [];
 

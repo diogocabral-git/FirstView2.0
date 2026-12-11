@@ -4,11 +4,12 @@ import { useMemo, useState } from "react";
 import { Briefcase, Plus, Repeat, Sparkles, User, Users, X } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn, formatCurrency } from "@/lib/utils";
-import { useMounted, useStore } from "@/lib/store";
+import { activeStoreId, useMounted, useStore, type Store } from "@/lib/store";
+import { useStores } from "@/components/cases/store-overview";
 import { addDays, MONTHS_LONG, MONTHS_SHORT, shiftMonth, todayInLisbon } from "@/lib/dates";
 import { PeriodSelect, customLabel, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import {
-  EXPENSES_KEY, expenseCategories, initialExpenses, initialSubscriptions, monthExpenses, subscriptionChargeInMonth, SUBSCRIPTIONS_KEY,
+  EXPENSES_KEY, expenseCategories, forStore, initialExpenses, initialSubscriptions, monthExpenses, subscriptionChargeInMonth, SUBSCRIPTIONS_KEY,
   type Expense, type ExpenseCategory, type Subscription,
 } from "@/lib/expenses";
 
@@ -43,8 +44,17 @@ function ExpensesInner() {
   const ym = { y: Number(span.to.slice(0, 4)), m: Number(span.to.slice(5, 7)) - 1 };
   const expFallback = useMemo(() => initialExpenses, []);
   const subFallback = useMemo(() => initialSubscriptions, []);
-  const [expenses, setExpenses] = useStore<Expense[]>(EXPENSES_KEY, expFallback);
-  const [subs, setSubs] = useStore<Subscription[]>(SUBSCRIPTIONS_KEY, subFallback);
+  const [allExpenses, setExpenses] = useStore<Expense[]>(EXPENSES_KEY, expFallback);
+  const [allSubs, setSubs] = useStore<Subscription[]>(SUBSCRIPTIONS_KEY, subFallback);
+  const { stores } = useStores();
+  const active = activeStoreId();
+  const ids = stores.map((s) => s.id);
+  // O que conta para a loja ativa (despesas do negócio repartidas pelas lojas).
+  const expenses = forStore(allExpenses, active, ids);
+  const subs = forStore(allSubs, active, ids);
+  const scopeLabel = (scope: string) => (scope === "business" || !scope ? "Negócio" : stores.find((x) => x.id === scope)?.name ?? "Loja");
+  const split = (scope: string) => active !== "all" && (scope === "business" || !scope) && stores.length > 1;
+  const defaultScope = active !== "all" && ids.includes(active) ? active : "business";
   const [adding, setAdding] = useState<ExpenseCategory | null>(null);
   const [addingSub, setAddingSub] = useState(false);
 
@@ -111,13 +121,13 @@ function ExpensesInner() {
               <ul className="flex-1 divide-y divide-border text-sm">
                 {subItems.map((s) => (
                   <li key={s.id} className="flex items-center justify-between px-4 py-2.5">
-                    <span className="flex items-center gap-2">{s.name} <Repeat className="size-3 text-muted-foreground" aria-label="Subscrição" /></span>
+                    <span className="flex items-center gap-2">{s.name} <Repeat className="size-3 text-muted-foreground" aria-label="Subscrição" /><ScopeTag label={scopeLabel(s.scope)} split={split(s.scope)} /></span>
                     <span className="tabular-nums">{money(subCharge(s))}</span>
                   </li>
                 ))}
                 {items.map((e) => (
                   <li key={e.id} className="group flex items-center justify-between px-4 py-2.5">
-                    <span>{e.description}</span>
+                    <span className="flex items-center gap-2">{e.description}<ScopeTag label={scopeLabel(e.scope)} split={split(e.scope)} /></span>
                     <span className="flex items-center gap-2 tabular-nums">
                       {money(e.amount)}
                       <button aria-label="Apagar despesa" onClick={() => setExpenses((prev) => prev.filter((x) => x.id !== e.id))} className="invisible text-muted-foreground hover:text-red-400 group-hover:visible">
@@ -132,6 +142,8 @@ function ExpensesInner() {
               </ul>
               {adding === c.key ? (
                 <ExpenseForm
+                  stores={stores}
+                  defaultScope={defaultScope}
                   defaultDate={inSpan(today) ? today : span.from}
                   onCancel={() => setAdding(null)}
                   onSave={(e) => {
@@ -162,6 +174,8 @@ function ExpensesInner() {
           </div>
           {addingSub && (
             <SubscriptionForm
+              stores={stores}
+              defaultScope={defaultScope}
               defaultDate={today}
               onCancel={() => setAddingSub(false)}
               onSave={(s) => {
@@ -176,6 +190,7 @@ function ExpensesInner() {
                 <div className="flex items-center gap-3">
                   <span className="w-12 text-xs text-muted-foreground">dia {Number(s.startDate.slice(8, 10))}</span>
                   <span className="font-medium">{s.name}</span>
+                  <ScopeTag label={scopeLabel(s.scope)} split={split(s.scope)} />
                   <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {expenseCategories.find((c) => c.key === s.category)?.label} · {s.cycle === "monthly" ? "mensal" : "anual"}
                   </span>
@@ -231,7 +246,25 @@ function ExpensesInner() {
 
 const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
 
-function ExpenseForm({ defaultDate, onSave, onCancel }: { defaultDate: string; onSave: (e: Omit<Expense, "id" | "category">) => void; onCancel: () => void }) {
+function ScopeTag({ label, split }: { label: string; split: boolean }) {
+  return (
+    <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground" title={split ? "Despesa de todo o negócio: aqui conta a parte desta loja" : undefined}>
+      {label}{split ? " · parte" : ""}
+    </span>
+  );
+}
+
+function ScopeSelect({ stores, value, onChange }: { stores: Store[]; value: string; onChange: (v: string) => void }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={inputCls} aria-label="Para que loja">
+      <option value="business">Todo o negócio</option>
+      {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+    </select>
+  );
+}
+
+function ExpenseForm({ stores, defaultScope, defaultDate, onSave, onCancel }: { stores: Store[]; defaultScope: string; defaultDate: string; onSave: (e: Omit<Expense, "id" | "category">) => void; onCancel: () => void }) {
+  const [scope, setScope] = useState(defaultScope);
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(defaultDate);
@@ -241,7 +274,7 @@ function ExpenseForm({ defaultDate, onSave, onCancel }: { defaultDate: string; o
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) onSave({ description: description.trim(), amount: value, date, scope: "business" });
+        if (valid) onSave({ description: description.trim(), amount: value, date, scope });
       }}
       className="space-y-2 border-t border-border p-3"
     >
@@ -250,9 +283,7 @@ function ExpenseForm({ defaultDate, onSave, onCancel }: { defaultDate: string; o
         <input placeholder="Valor €" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
       </div>
-      <select disabled className={cn(inputCls, "text-muted-foreground")} title="Atribuir a uma loja fica disponível quando as lojas estiverem ligadas">
-        <option>Todo o negócio</option>
-      </select>
+      <ScopeSelect stores={stores} value={scope} onChange={setScope} />
       <div className="flex gap-2">
         <button disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
         <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
@@ -261,7 +292,8 @@ function ExpenseForm({ defaultDate, onSave, onCancel }: { defaultDate: string; o
   );
 }
 
-function SubscriptionForm({ defaultDate, onSave, onCancel }: { defaultDate: string; onSave: (s: Omit<Subscription, "id">) => void; onCancel: () => void }) {
+function SubscriptionForm({ stores, defaultScope, defaultDate, onSave, onCancel }: { stores: Store[]; defaultScope: string; defaultDate: string; onSave: (s: Omit<Subscription, "id">) => void; onCancel: () => void }) {
+  const [scope, setScope] = useState(defaultScope);
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState<ExpenseCategory>("operations");
@@ -273,7 +305,7 @@ function SubscriptionForm({ defaultDate, onSave, onCancel }: { defaultDate: stri
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) onSave({ name: name.trim(), amount: value, category, cycle, startDate, endDate: null, scope: "business" });
+        if (valid) onSave({ name: name.trim(), amount: value, category, cycle, startDate, endDate: null, scope });
       }}
       className="grid gap-2 border-t border-border p-4 sm:grid-cols-2"
     >
@@ -286,6 +318,7 @@ function SubscriptionForm({ defaultDate, onSave, onCancel }: { defaultDate: stri
         <option value="monthly">Repete-se mensalmente</option>
         <option value="yearly">Repete-se anualmente</option>
       </select>
+      <ScopeSelect stores={stores} value={scope} onChange={setScope} />
       <label className="flex items-center gap-2 text-sm text-muted-foreground">Começa em <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} /></label>
       <div className="flex items-center gap-2">
         <button disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
