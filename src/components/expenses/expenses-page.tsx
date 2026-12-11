@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Briefcase, Plus, Repeat, Sparkles, User, Users, X } from "lucide-react";
+import { Briefcase, Pencil, Plus, Repeat, Sparkles, User, Users, X } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn, formatCurrency } from "@/lib/utils";
 import { activeStoreId, useMounted, useStore, type Store } from "@/lib/store";
@@ -57,6 +57,9 @@ function ExpensesInner() {
   const defaultScope = active !== "all" && ids.includes(active) ? active : "business";
   const [adding, setAdding] = useState<ExpenseCategory | null>(null);
   const [addingSub, setAddingSub] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const rawExpense = (id: string) => allExpenses.find((x) => x.id === id);
+  const rawSub = (id: string) => allSubs.find((x) => x.id === id);
 
   const inSpan = (d: string) => d >= span.from && d <= span.to;
   const monthItems = expenses.filter((e) => inSpan(e.date));
@@ -125,11 +128,28 @@ function ExpensesInner() {
                     <span className="tabular-nums">{money(subCharge(s))}</span>
                   </li>
                 ))}
-                {items.map((e) => (
+                {items.map((e) => editing === e.id && rawExpense(e.id) ? (
+                  <li key={e.id}>
+                    <ExpenseForm
+                      stores={stores}
+                      defaultScope={defaultScope}
+                      defaultDate={e.date}
+                      initial={rawExpense(e.id)}
+                      onCancel={() => setEditing(null)}
+                      onSave={(v, category) => {
+                        setExpenses((prev) => prev.map((x) => (x.id === e.id ? { ...x, ...v, category: category ?? x.category } : x)));
+                        setEditing(null);
+                      }}
+                    />
+                  </li>
+                ) : (
                   <li key={e.id} className="group flex items-center justify-between px-4 py-2.5">
                     <span className="flex items-center gap-2">{e.description}<ScopeTag label={scopeLabel(e.scope)} split={split(e.scope)} /></span>
                     <span className="flex items-center gap-2 tabular-nums">
                       {money(e.amount)}
+                      <button aria-label="Editar despesa" onClick={() => setEditing(e.id)} className="invisible text-muted-foreground hover:text-foreground group-hover:visible">
+                        <Pencil className="size-3.5" />
+                      </button>
                       <button aria-label="Apagar despesa" onClick={() => setExpenses((prev) => prev.filter((x) => x.id !== e.id))} className="invisible text-muted-foreground hover:text-red-400 group-hover:visible">
                         <X className="size-3.5" />
                       </button>
@@ -185,7 +205,21 @@ function ExpensesInner() {
             />
           )}
           <ul className="divide-y divide-border border-t border-border text-sm">
-            {activeSubs.map((s) => (
+            {activeSubs.map((s) => editing === s.id && rawSub(s.id) ? (
+              <li key={s.id}>
+                <SubscriptionForm
+                  stores={stores}
+                  defaultScope={defaultScope}
+                  defaultDate={s.startDate}
+                  initial={rawSub(s.id)}
+                  onCancel={() => setEditing(null)}
+                  onSave={(v) => {
+                    setSubs((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...v, endDate: x.endDate } : x)));
+                    setEditing(null);
+                  }}
+                />
+              </li>
+            ) : (
               <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="flex items-center gap-3">
                   <span className="w-12 text-xs text-muted-foreground">dia {Number(s.startDate.slice(8, 10))}</span>
@@ -198,6 +232,9 @@ function ExpensesInner() {
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="tabular-nums">{money(s.amount)}</span>
+                  <button aria-label="Editar subscrição" onClick={() => setEditing(s.id)} className="text-muted-foreground hover:text-foreground">
+                    <Pencil className="size-3.5" />
+                  </button>
                   {!s.endDate && (
                     <button
                       onClick={() => setSubs((prev) => prev.map((x) => (x.id === s.id ? { ...x, endDate: today } : x)))}
@@ -263,18 +300,22 @@ function ScopeSelect({ stores, value, onChange }: { stores: Store[]; value: stri
   );
 }
 
-function ExpenseForm({ stores, defaultScope, defaultDate, onSave, onCancel }: { stores: Store[]; defaultScope: string; defaultDate: string; onSave: (e: Omit<Expense, "id" | "category">) => void; onCancel: () => void }) {
-  const [scope, setScope] = useState(defaultScope);
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(defaultDate);
+function ExpenseForm({ stores, defaultScope, defaultDate, initial, onSave, onCancel }: {
+  stores: Store[]; defaultScope: string; defaultDate: string; initial?: Expense;
+  onSave: (e: Omit<Expense, "id" | "category">, category?: ExpenseCategory) => void; onCancel: () => void;
+}) {
+  const [scope, setScope] = useState(initial?.scope || defaultScope);
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [amount, setAmount] = useState(initial ? String(initial.amount).replace(".", ",") : "");
+  const [date, setDate] = useState(initial?.date ?? defaultDate);
+  const [category, setCategory] = useState<ExpenseCategory | undefined>(initial?.category);
   const value = Number(amount.replace(",", "."));
   const valid = description.trim() && value > 0;
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) onSave({ description: description.trim(), amount: value, date, scope });
+        if (valid) onSave({ description: description.trim(), amount: value, date, scope }, category);
       }}
       className="space-y-2 border-t border-border p-3"
     >
@@ -284,6 +325,11 @@ function ExpenseForm({ stores, defaultScope, defaultDate, onSave, onCancel }: { 
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
       </div>
       <ScopeSelect stores={stores} value={scope} onChange={setScope} />
+      {category && (
+        <select value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)} className={inputCls} aria-label="Categoria">
+          {expenseCategories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+        </select>
+      )}
       <div className="flex gap-2">
         <button disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
         <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
@@ -292,13 +338,16 @@ function ExpenseForm({ stores, defaultScope, defaultDate, onSave, onCancel }: { 
   );
 }
 
-function SubscriptionForm({ stores, defaultScope, defaultDate, onSave, onCancel }: { stores: Store[]; defaultScope: string; defaultDate: string; onSave: (s: Omit<Subscription, "id">) => void; onCancel: () => void }) {
-  const [scope, setScope] = useState(defaultScope);
-  const [name, setName] = useState("");
-  const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState<ExpenseCategory>("operations");
-  const [cycle, setCycle] = useState<"monthly" | "yearly">("monthly");
-  const [startDate, setStartDate] = useState(defaultDate);
+function SubscriptionForm({ stores, defaultScope, defaultDate, initial, onSave, onCancel }: {
+  stores: Store[]; defaultScope: string; defaultDate: string; initial?: Subscription;
+  onSave: (s: Omit<Subscription, "id">) => void; onCancel: () => void;
+}) {
+  const [scope, setScope] = useState(initial?.scope || defaultScope);
+  const [name, setName] = useState(initial?.name ?? "");
+  const [amount, setAmount] = useState(initial ? String(initial.amount).replace(".", ",") : "");
+  const [category, setCategory] = useState<ExpenseCategory>(initial?.category ?? "operations");
+  const [cycle, setCycle] = useState<"monthly" | "yearly">(initial?.cycle ?? "monthly");
+  const [startDate, setStartDate] = useState(initial?.startDate ?? defaultDate);
   const value = Number(amount.replace(",", "."));
   const valid = name.trim() && value > 0;
   return (
