@@ -206,7 +206,7 @@ function Inner({ config }: { config: CaseConfig }) {
     // Em aberto: o prazo mais próximo primeiro. Resto: mais recentes primeiro.
     .sort((a, b) => (config.startFilter && openFilter(statusFilter) && !query.trim() ? dueOf(a).localeCompare(dueOf(b)) || b.date.localeCompare(a.date) : b.date.localeCompare(a.date)));
 
-  const tableFields = config.fields.filter((f) => f.inTable);
+  const tableFields = config.fields.filter((f) => f.inTable && !f.hidden);
   const unseen = config.approval ? unseenDecisions(records, log).length : 0;
   const pageCur = (() => {
     const counts = new Map<string, number>();

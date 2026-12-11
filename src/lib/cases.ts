@@ -143,6 +143,7 @@ const CUSTOMER = "Cliente e encomenda";
 const REQUEST = "Pedido";
 const CASE = "Caso";
 const RESOLUTION = "Resolução";
+const ORDER = "Encomenda";
 const CHARGEBACK = "Chargeback";
 const EVIDENCE = "Provas";
 const DATES = "Datas";
@@ -294,26 +295,26 @@ export const caseConfigs: Record<CaseConfig["kind"], CaseConfig> = {
     noAllFilter: true,
     storeOverview: true,
     fields: [
-      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: CUSTOMER },
-      { key: "customer", label: "Cliente", type: "text", inTable: true, placeholder: "Nome do cliente", group: CUSTOMER },
-      { key: "email", label: "Email do cliente", type: "email", placeholder: "cliente@email.com", group: CUSTOMER },
-      { key: "currency", label: "Moeda", type: "select", required: true, options: CURRENCIES, default: "GBP", group: CUSTOMER, hidden: true },
-      { key: "orderValue", label: "Valor da encomenda", type: "money", required: true, placeholder: "0,00", group: CUSTOMER },
+      // Os mesmos dados da Sheet de reembolsos da equipa (+ tipo). Os campos antigos ficam escondidos
+      // para não perder o que já estava gravado nos casos anteriores.
+      { key: "order", label: "Encomenda", type: "text", required: true, inTable: true, placeholder: "#1234", group: ORDER },
+      { key: "currency", label: "Moeda", type: "select", required: true, options: CURRENCIES, default: "GBP", group: ORDER, hidden: true },
+      { key: "orderValue", label: "Valor da encomenda", type: "money", required: true, placeholder: "0,00", group: ORDER },
       {
-        key: "platform", label: "Canal / plataforma", type: "select", required: true, group: CASE,
-        options: ["Email", "Chat / WhatsApp", ...platforms],
-      },
-      {
-        key: "reason", label: "Tipo", type: "select", required: true, inTable: true, group: CASE,
+        key: "reason", label: "Tipo", type: "select", required: true, inTable: true, group: ORDER,
         options: ["Item não recebido", "Atraso na entrega", "Não corresponde à descrição", "Defeito / danificado", "Tamanho errado", "Não autorizado", "Pedido de informação", "Outro"],
       },
-      { key: "threat", label: "Ameaça de chargeback / banco", type: "select", inTable: true, options: ["Sim", "Não"], group: CASE },
-      { key: "tracking", label: "Tracking da encomenda", type: "text", placeholder: "Nº ou link", group: CASE },
-      { key: "link", label: "Link do caso", type: "url", placeholder: "PayPal, Shopify, email…", group: CASE },
-      { key: "resolution", label: "Solução", type: "select", options: ["Reembolso total", "Reembolso parcial", "Reenvio", "Troca", "Cupão", "Sem compensação"], group: RESOLUTION },
-      { key: "refundPct", label: "% de reembolso oferecida", type: "percent", inTable: true, placeholder: "Ex.: 30", group: RESOLUTION },
-      { key: "refunded", label: "Valor reembolsado", type: "money", placeholder: "0,00", group: RESOLUTION },
+      { key: "refundPct", label: "% de reembolso", type: "percent", inTable: true, placeholder: "Ex.: 30", group: RESOLUTION },
+      { key: "refunded", label: "Valor do reembolso", type: "money", placeholder: "0,00", group: RESOLUTION },
+      { key: "actualRefund", label: "Reembolso real", type: "money", placeholder: "0,00", group: RESOLUTION },
       { key: "notes", label: "Notas", type: "textarea", group: RESOLUTION },
+      { key: "customer", label: "Cliente", type: "text", group: CUSTOMER, hidden: true },
+      { key: "email", label: "Email do cliente", type: "email", group: CUSTOMER, hidden: true },
+      { key: "platform", label: "Canal / plataforma", type: "select", options: ["Email", "Chat / WhatsApp", ...platforms], group: CASE, hidden: true },
+      { key: "threat", label: "Ameaça de chargeback / banco", type: "select", options: ["Sim", "Não"], group: CASE, hidden: true },
+      { key: "tracking", label: "Tracking da encomenda", type: "text", group: CASE, hidden: true },
+      { key: "link", label: "Link do caso", type: "url", group: CASE, hidden: true },
+      { key: "resolution", label: "Solução", type: "select", options: ["Reembolso total", "Reembolso parcial", "Reenvio", "Troca", "Cupão", "Sem compensação"], group: RESOLUTION, hidden: true },
     ],
     statuses: [
       { key: "open", label: "Aberta", tone: "warning", open: true },
