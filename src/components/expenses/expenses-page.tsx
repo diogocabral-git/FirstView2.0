@@ -66,7 +66,16 @@ function ExpensesInner() {
   // Subscrições: contam em cada mês do período (cobrança do mês inteiro).
   const chargeIn = (sub: Subscription, from: string, to: string) => monthsBetween(from, to).reduce((a, { y, m }) => a + subscriptionChargeInMonth(sub, y, m), 0);
   const subCharge = (sub: Subscription) => chargeIn(sub, span.from, span.to);
-  const activeSubs = subs.filter((s) => subCharge(s) > 0 || (s.cycle === "yearly" && !s.endDate));
+  // Todas as subscrições: as que contam no período primeiro, depois as que ainda não começaram, por fim as terminadas.
+  const subRank = (s: Subscription) => (subCharge(s) > 0 ? 0 : s.startDate > span.to ? 1 : s.endDate && s.endDate < span.from ? 3 : 2);
+  const activeSubs = [...subs].sort((a, b) => subRank(a) - subRank(b) || a.name.localeCompare(b.name));
+  const [ending, setEnding] = useState<{ id: string; month: string } | null>(null);
+  const monthName = (iso: string) => `${MONTHS_LONG[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+  const lastDayOf = (ym: string) => {
+    const [y, m] = ym.split("-").map(Number);
+    return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  };
+  const subsInPeriod = subs.reduce((a, s) => a + subCharge(s), 0);
   const totalsFor = (from: string, to: string) => {
     const byCategory: Record<ExpenseCategory, number> = { operations: 0, team: 0, personal: 0, extra: 0 };
     for (const e of expenses) if (e.date >= from && e.date <= to) byCategory[e.category] += e.amount;
@@ -76,7 +85,8 @@ function ExpensesInner() {
   const { byCategory, total } = totalsFor(span.from, span.to);
   const spanLen = Math.round((Date.parse(`${span.to}T12:00:00Z`) - Date.parse(`${span.from}T12:00:00Z`)) / 864e5) + 1;
   const prevPeriodTotal = totalsFor(addDays(span.from, -spanLen), addDays(span.from, -1)).total;
-  const monthlySubs = subs.filter((s) => !s.endDate).reduce((a, s) => a + (s.cycle === "monthly" ? s.amount : s.amount / 12), 0);
+  const runningSubs = subs.filter((s) => !s.endDate || s.endDate >= today);
+  const monthlySubs = runningSubs.reduce((a, s) => a + (s.cycle === "monthly" ? s.amount : s.amount / 12), 0);
 
   const history = Array.from({ length: 12 }, (_, i) => {
     const { y, m } = shiftMonth(ym.y, ym.m, i - 11);
@@ -185,13 +195,14 @@ function ExpensesInner() {
       <section className="grid gap-4 xl:grid-cols-2">
         <div className="rounded-xl border border-border bg-card">
           <div className="flex items-center justify-between border-b border-border p-4">
-            <h2 className="font-semibold">Subscrições ativas</h2>
+            <h2 className="font-semibold">Subscrições</h2>
             <button onClick={() => setAddingSub(true)} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">
               <Plus className="size-4" /> Subscrição
             </button>
           </div>
           <div className="p-4">
-            <p className="text-2xl font-semibold tabular-nums">{money(monthlySubs)} <span className="text-sm font-normal text-muted-foreground">por mês · {subs.filter((s) => !s.endDate).length} subscrições</span></p>
+            <p className="text-2xl font-semibold tabular-nums">{money(subsInPeriod)} <span className="text-sm font-normal text-muted-foreground">no período (já somado nas despesas)</span></p>
+            <p className="mt-1 text-sm text-muted-foreground">{money(monthlySubs)} por mês · {runningSubs.length} {runningSubs.length === 1 ? "subscrição ativa" : "subscrições ativas"}</p>
           </div>
           {addingSub && (
             <SubscriptionForm
@@ -221,15 +232,16 @@ function ExpensesInner() {
                 />
               </li>
             ) : (
-              <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="flex items-center gap-3">
+              <li key={s.id} className={cn("flex flex-wrap items-center justify-between gap-3 px-4 py-3", subCharge(s) === 0 && "opacity-60")}>
+                <div className="flex flex-wrap items-center gap-3">
                   <span className="w-12 text-xs text-muted-foreground">dia {Number(s.startDate.slice(8, 10))}</span>
                   <span className="font-medium">{s.name}</span>
                   <ScopeTag label={scopeLabel(s.scope)} split={split(s.scope)} />
                   <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {expenseCategories.find((c) => c.key === s.category)?.label} · {s.cycle === "monthly" ? "mensal" : "anual"}
                   </span>
-                  {s.endDate && <span className="text-xs text-amber-400">termina {s.endDate}</span>}
+                  {s.startDate > span.to && <span className="text-xs text-sky-400">começa {s.startDate.split("-").reverse().join("/")}</span>}
+                  {s.endDate && <span className="text-xs text-amber-400">{s.endDate < today ? "terminada" : "cancelada"} · último mês {monthName(s.endDate)}</span>}
                 </div>
                 <div className="flex items-center gap-3">
                   <Original x={s} />
@@ -237,18 +249,35 @@ function ExpensesInner() {
                   <button aria-label="Editar subscrição" onClick={() => setEditing(s.id)} className="text-muted-foreground hover:text-foreground">
                     <Pencil className="size-3.5" />
                   </button>
-                  {!s.endDate && (
-                    <button
-                      onClick={() => setSubs((prev) => prev.map((x) => (x.id === s.id ? { ...x, endDate: today } : x)))}
-                      className="text-xs text-muted-foreground hover:text-red-400"
-                    >
-                      Terminar
+                  {ending?.id === s.id ? (
+                    <span className="flex items-center gap-2 text-xs">
+                      <span className="text-muted-foreground">Último mês a pagar</span>
+                      <input type="month" value={ending.month} min={s.startDate.slice(0, 7)} onChange={(e) => setEnding({ id: s.id, month: e.target.value })} className="rounded-md border border-border bg-background px-2 py-1 text-xs" aria-label="Último mês a pagar" />
+                      <button
+                        disabled={!ending.month}
+                        onClick={() => {
+                          setSubs((prev) => prev.map((x) => (x.id === s.id ? { ...x, endDate: lastDayOf(ending.month) } : x)));
+                          setEnding(null);
+                        }}
+                        className="rounded-md bg-red-500/15 px-2 py-1 text-red-300 hover:bg-red-500/25 disabled:opacity-50"
+                      >
+                        Cancelar subscrição
+                      </button>
+                      <button onClick={() => setEnding(null)} className="text-muted-foreground hover:text-foreground">Voltar</button>
+                    </span>
+                  ) : s.endDate ? (
+                    <button onClick={() => setSubs((prev) => prev.map((x) => (x.id === s.id ? { ...x, endDate: null } : x)))} className="text-xs text-muted-foreground hover:text-foreground">
+                      Retomar
+                    </button>
+                  ) : (
+                    <button onClick={() => setEnding({ id: s.id, month: today.slice(0, 7) })} className="text-xs text-muted-foreground hover:text-red-400">
+                      Cancelar
                     </button>
                   )}
                 </div>
               </li>
             ))}
-            {activeSubs.length === 0 && <li className="px-4 py-8 text-center text-muted-foreground">Sem subscrições ativas.</li>}
+            {activeSubs.length === 0 && <li className="px-4 py-8 text-center text-muted-foreground">Sem subscrições.</li>}
           </ul>
         </div>
 
