@@ -192,6 +192,15 @@ function ExpensesInner() {
         })}
       </section>
 
+      <AllExpenses
+        expenses={monthItems}
+        subs={subs}
+        months={monthsBetween(span.from, span.to)}
+        scopeLabel={scopeLabel}
+        split={split}
+        label={period.range === "month" ? `${MONTHS_LONG[ym.m]} ${ym.y}` : customLabel(span)}
+      />
+
       <section className="grid gap-4 xl:grid-cols-2">
         <div className="rounded-xl border border-border bg-card">
           <div className="flex items-center justify-between border-b border-border p-4">
@@ -328,6 +337,95 @@ function ScopeSelect({ stores, value, onChange }: { stores: Store[]; value: stri
       <option value="business">Todo o negócio</option>
       {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
     </select>
+  );
+}
+
+type Line = { id: string; date: string; name: string; category: ExpenseCategory; scope: string; amount: number; sub: boolean; x: { currency?: string; originalAmount?: number } };
+
+/** Todas as despesas do período numa lista por data (despesas soltas + cobranças das subscrições). */
+function AllExpenses({ expenses, subs, months, scopeLabel, split, label }: {
+  expenses: Expense[]; subs: Subscription[]; months: { y: number; m: number }[];
+  scopeLabel: (s: string) => string; split: (s: string) => boolean; label: string;
+}) {
+  const [open, setOpen] = useState(true);
+  const [cat, setCat] = useState<ExpenseCategory | "all">("all");
+  const lines: Line[] = [
+    ...expenses.map((e) => ({ id: e.id, date: e.date, name: e.description, category: e.category, scope: e.scope, amount: e.amount, sub: false, x: e })),
+    ...subs.flatMap((s) =>
+      months.flatMap(({ y, m }) => {
+        const amount = subscriptionChargeInMonth(s, y, m);
+        if (amount <= 0) return [];
+        const dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+        const day = Math.min(Number(s.startDate.slice(8, 10)) || 1, dim);
+        const date = `${y}-${String(m + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        return [{ id: `${s.id}-${y}-${m}`, date, name: s.name, category: s.category, scope: s.scope, amount, sub: true, x: s }];
+      }),
+    ),
+  ].sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
+  const shown = cat === "all" ? lines : lines.filter((l) => l.category === cat);
+  const total = shown.reduce((a, l) => a + l.amount, 0);
+  return (
+    <section className="rounded-xl border border-border bg-card">
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center justify-between gap-3 p-4 text-left">
+        <div>
+          <h2 className="font-semibold">Todas as despesas · {label}</h2>
+          <p className="text-xs text-muted-foreground">{shown.length} {shown.length === 1 ? "despesa" : "despesas"} · {money(total)}</p>
+        </div>
+        <span className="text-sm text-muted-foreground">{open ? "Esconder" : "Mostrar"}</span>
+      </button>
+      {open && (
+        <>
+          <div className="flex flex-wrap gap-2 border-t border-border px-4 py-3">
+            {[{ key: "all" as const, label: "Todas" }, ...expenseCategories].map((c) => (
+              <button
+                key={c.key}
+                onClick={() => setCat(c.key)}
+                className={cn("rounded-full border px-3 py-1 text-xs", cat === c.key ? "border-primary bg-primary/15 text-foreground" : "border-border text-muted-foreground hover:bg-muted")}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-y border-border text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-2 font-medium">Data</th>
+                  <th className="px-4 py-2 font-medium">Despesa</th>
+                  <th className="px-4 py-2 font-medium">Categoria</th>
+                  <th className="px-4 py-2 font-medium">Loja</th>
+                  <th className="px-4 py-2 text-right font-medium">Valor</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {shown.map((l) => (
+                  <tr key={l.id}>
+                    <td className="whitespace-nowrap px-4 py-2.5 tabular-nums text-muted-foreground">{l.date.split("-").reverse().join("/")}</td>
+                    <td className="px-4 py-2.5">
+                      <span className="flex items-center gap-2">{l.name}{l.sub && <Repeat className="size-3 text-muted-foreground" aria-label="Subscrição" />}</span>
+                    </td>
+                    <td className="px-4 py-2.5 text-muted-foreground">{expenseCategories.find((c) => c.key === l.category)?.label}</td>
+                    <td className="px-4 py-2.5"><ScopeTag label={scopeLabel(l.scope)} split={split(l.scope)} /></td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+                      <span className="inline-flex items-center gap-2"><Original x={l.x} />{money(l.amount)}</span>
+                    </td>
+                  </tr>
+                ))}
+                {shown.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">Sem despesas nestas datas.</td></tr>}
+              </tbody>
+              {shown.length > 0 && (
+                <tfoot className="border-t border-border font-medium">
+                  <tr>
+                    <td colSpan={4} className="px-4 py-2.5">Total</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{money(total)}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
