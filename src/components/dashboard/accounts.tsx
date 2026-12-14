@@ -17,7 +17,17 @@ export const DEBTS_KEY = "fv.v2.accounts.debts";
 export const SUPPLIER_REFUNDS_KEY = "fv.v2.accounts.supplierRefunds";
 export const CAPITAL_KEY = "fv.v2.accounts.capital";
 
-type Entry = { id: string; who: string; description: string; amount: number; date: string; scope: string; done: boolean; doneAt?: string | null };
+type Entry = { id: string; who: string; description: string; amount: number; date: string; scope: string; done: boolean; doneAt?: string | null; status?: string };
+
+/** Estados de uma dívida: "paid" conta como paga (sai do "por pagar"). */
+const DEBT_STATUSES = [
+  { key: "open", label: "Por pagar", cls: "border-amber-500/40 bg-amber-500/10 text-amber-300" },
+  { key: "negotiating", label: "Em negociação", cls: "border-sky-500/40 bg-sky-500/10 text-sky-300" },
+  { key: "installments", label: "A pagar em prestações", cls: "border-violet-500/40 bg-violet-500/10 text-violet-300" },
+  { key: "postponed", label: "Adiada", cls: "border-border bg-muted text-muted-foreground" },
+  { key: "paid", label: "Paga", cls: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" },
+];
+const statusOf = (e: Entry) => e.status ?? (e.done ? "paid" : "open");
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const noEntries = (): Entry[] => [];
@@ -62,7 +72,6 @@ export function Accounts({ today }: { today: string }) {
   const refundsIn = sum(refunds.filter((r) => r.done));
   const invested = sum(capital);
   const cash = invested + all.finalProfit + refundsIn - debtsPaid;
-  const roi = invested > 0 ? (all.finalProfit / invested) * 100 : null;
   const future = cash + refundsOpen - debtsOpen;
   const overdue = debts.filter((d) => !d.done && d.date && d.date < today);
 
@@ -70,8 +79,7 @@ export function Accounts({ today }: { today: string }) {
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">Desde {dayPt(since)} até hoje · {active === "all" ? "todas as lojas" : stores.find((s) => s.id === active)?.name ?? "esta loja"}</p>
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
-        <Card label="Capital investido" value={fmtMoney(invested)} sub={roi === null ? "regista as entradas de capital em baixo" : `retorno ${roi.toFixed(1).replace(".", ",")}% (lucro real ÷ capital)`} />
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card label="Faturação desde sempre" value={fmtMoney(all.totals.netRev)} sub={`${fmtMoney(all.totals.gross)} bruto · ${all.totals.orders} encomendas`} />
         <Card label="Lucro real desde sempre" value={fmtMoney(all.finalProfit)} tone={all.finalProfit >= 0 ? "good" : "bad"} sub={`lucro ${fmtMoney(all.totals.profit)} − ${fmtMoney(all.expenses)} de despesas`} />
         <Card label="Dinheiro em caixa (estimado)" value={fmtMoney(cash)} tone={cash >= 0 ? "good" : "bad"} sub={`${fmtMoney(invested)} de capital + lucro real + ${fmtMoney(refundsIn)} de fornecedores − ${fmtMoney(debtsPaid)} de dívidas pagas`} />
@@ -118,6 +126,7 @@ export function Accounts({ today }: { today: string }) {
           stores={stores}
           active={active}
           overdueTone
+          statuses={DEBT_STATUSES}
         />
         <EntryList
           title="Reembolsos de fornecedor"
@@ -157,7 +166,7 @@ const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2
 function EntryList(props: {
   title: string; total: number; totalLabel: string; whoLabel: string; dateLabel: string; doneLabel: string; undoLabel: string; markLabel: string;
   empty: string; warn: string | null; today: string; entries: Entry[]; raw: Entry[]; setAll: (f: (p: Entry[]) => Entry[]) => void;
-  stores: Store[]; active: string; overdueTone?: boolean; noDone?: boolean; people?: string[]; summary?: string | null;
+  stores: Store[]; active: string; overdueTone?: boolean; noDone?: boolean; people?: string[]; summary?: string | null; statuses?: typeof DEBT_STATUSES;
 }) {
   const { entries, raw, setAll, today } = props;
   const [adding, setAdding] = useState(false);
@@ -177,26 +186,41 @@ function EntryList(props: {
     editing === e.id ? (
       <li key={e.id}><EntryForm {...props} initial={raw.find((x) => x.id === e.id)} defaultScope={defaultScope} onSave={(v) => save(v, e.id)} onCancel={() => setEditing(null)} /></li>
     ) : (
-      <li key={e.id} className={cn("group flex flex-wrap items-center justify-between gap-3 px-4 py-3", e.done && "opacity-60")}>
-        <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-2 font-medium">
+      <li key={e.id} className={cn("group space-y-1.5 px-4 py-3", e.done && "opacity-60")}>
+        <div className="flex items-start justify-between gap-3">
+          <p className="flex min-w-0 flex-wrap items-center gap-2 font-medium">
             {e.who}
             <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">{scopeName(e.scope)}</span>
           </p>
-          <p className="text-xs text-muted-foreground">
+          <span className="shrink-0 font-semibold tabular-nums">{fmtMoney(e.amount)}</span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 text-xs text-muted-foreground">
             {e.description ? `${e.description} · ` : ""}
             {props.noDone ? (e.date ? dayPt(e.date) : "sem data") : e.done ? `${props.doneLabel.toLowerCase()} ${e.doneAt ? dayPt(e.doneAt) : ""}` : e.date ? (
               <span className={cn(props.overdueTone && e.date < today && "text-red-400")}>{props.dateLabel.toLowerCase()} {dayPt(e.date)}{props.overdueTone && e.date < today ? " · vencida" : ""}</span>
             ) : "sem data"}
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="font-semibold tabular-nums">{fmtMoney(e.amount)}</span>
-          {!props.noDone && <button title={e.done ? props.undoLabel : props.markLabel} aria-label={e.done ? props.undoLabel : props.markLabel} onClick={() => setAll((p) => p.map((x) => (x.id === e.id ? { ...x, done: !x.done, doneAt: x.done ? null : today } : x)))} className={cn("rounded-md border px-2 py-1 text-xs", e.done ? "border-border text-muted-foreground hover:bg-muted" : "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10")}>
+        <div className="flex shrink-0 items-center gap-2">
+          {props.statuses && (
+            <select
+              value={statusOf(e)}
+              onChange={(ev) => {
+                const st = ev.target.value;
+                setAll((p) => p.map((x) => (x.id === e.id ? { ...x, status: st, done: st === "paid", doneAt: st === "paid" ? x.doneAt ?? today : null } : x)));
+              }}
+              className={cn("rounded-md border px-2 py-1 text-xs", props.statuses.find((s) => s.key === statusOf(e))?.cls)}
+              aria-label="Estado"
+            >
+              {props.statuses.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            </select>
+          )}
+          {!props.noDone && !props.statuses && <button title={e.done ? props.undoLabel : props.markLabel} aria-label={e.done ? props.undoLabel : props.markLabel} onClick={() => setAll((p) => p.map((x) => (x.id === e.id ? { ...x, done: !x.done, doneAt: x.done ? null : today } : x)))} className={cn("rounded-md border px-2 py-1 text-xs", e.done ? "border-border text-muted-foreground hover:bg-muted" : "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10")}>
             {e.done ? <Undo2 className="size-3.5" /> : <span className="flex items-center gap-1"><Check className="size-3.5" /> {props.doneLabel}</span>}
           </button>}
           <button aria-label="Editar" onClick={() => setEditing(e.id)} className="text-muted-foreground hover:text-foreground"><Pencil className="size-3.5" /></button>
           <button aria-label="Apagar" onClick={() => setAll((p) => p.filter((x) => x.id !== e.id))} className="invisible text-muted-foreground hover:text-red-400 group-hover:visible"><X className="size-3.5" /></button>
+        </div>
         </div>
       </li>
     );
