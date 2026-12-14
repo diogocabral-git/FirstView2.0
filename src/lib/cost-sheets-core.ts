@@ -39,10 +39,10 @@ export type Item = { key: string; title: string };
 
 export const FIELDS: { key: Field; label: string; hint: string; tests: RegExp[] }[] = [
   { key: "product", label: "Produto", hint: "nome, handle ou SKU", tests: [/产品名称|品名|商品名/, /produto|product|t[ií]tulo|title|nome|name|artigo/, /handle/, /sku/] },
-  { key: "cogs", label: "Custo", hint: "da linha ou por unidade", tests: [/^price$|单价|成本|采购价/, /cog|custo|cost|compra|purchase|fornecedor|supplier|unit/, /price|pre[çc]o/] },
+  { key: "cogs", label: "Custo", hint: "da linha ou por unidade", tests: [/^price$|单价|成本|采购价|^价格$/, /cog|custo|cost|compra|purchase|fornecedor|supplier|unit/, /price|pre[çc]o/] },
   { key: "qty", label: "Quantidade", hint: "opcional: divide o custo", tests: [/产品总数|数量|总数/, /qty|quantity|quantidade|qtd|units/] },
   { key: "date", label: "Data", hint: "opcional: vale a mais recente", tests: [/付款时间|下单时间|时间|日期/, /date|data|time|paid/] },
-  { key: "shipping", label: "Envio", hint: "opcional", tests: [/运费/, /envio|shipping|portes|frete|transporte/] },
+  { key: "shipping", label: "Envio", hint: "opcional", tests: [/运费/, /关税/, /envio|shipping|portes|frete|transporte/] },
   { key: "other", label: "Outros", hint: "opcional", tests: [/outro|other|extra|embalagem|packag/] },
 ];
 
@@ -371,6 +371,15 @@ export function recheckWith(
     mapping = Object.fromEntries(
       Object.entries(sheet.mapping).map(([f, i]) => [f, i === null ? null : at.get(colKey(sheet.header[i] ?? "")) ?? (i < header.length ? i : null)]),
     ) as Mapping;
+  }
+  // Sheets guardadas antes de a coluna do custo ser reconhecida (ex.: "价格"): tenta de novo.
+  if (mapping.cogs === null) {
+    const g = guessMapping(header);
+    const taken = new Set(Object.values(mapping).filter((i): i is number => i !== null));
+    if (g.cogs !== null && !taken.has(g.cogs)) {
+      mapping = { ...mapping, cogs: g.cogs };
+      if (mapping.shipping === null && g.shipping !== null && !taken.has(g.shipping)) mapping.shipping = g.shipping;
+    }
   }
   const r = evaluate({ rows, mapping, header }, matcher(items, products), cogsIn, orderItems);
   const { cogs, costs, changes } = mergeCosts(cogsIn, costsIn, r.applied, new Map(items.map((i) => [i.key, i.title])));
