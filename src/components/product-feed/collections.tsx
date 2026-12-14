@@ -73,15 +73,15 @@ export function planFromShopify(name: string | null): Exclude<FeePlan["plan"], "
 type ShopInfo = { linked: boolean; currency?: string; plan?: string | null; rate?: number | null };
 export const txFee = (price: number | null, p: FeePlan) => (price === null || price <= 0 ? null : Math.round((price * p.pct / 100 + p.fixed) * 100) / 100);
 
-/** Breakeven ROAS (como em breakevenroascalculator.com):
- *  receita sem IVA ÷ (receita sem IVA − custos totais sem IVA).
- *  Custos = COG + envio + outros (sem IVA) + taxa de transação (não tem IVA). */
-export function breakevenRoas(price: number | null, cogs: number | undefined, extra: ExtraCosts, vat: Vat, fee: number) {
+/**
+ * BER simples: preço ÷ (preço − Custo do COG). Não entra envio, outros custos, taxas nem IVA
+ * (os outros argumentos ficam para não mudar quem chama).
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function breakevenRoas(price: number | null, cogs: number | undefined, _extra?: ExtraCosts, _vat?: Vat, _fee?: number) {
   if (price === null || cogs === undefined || price <= 0) return null;
-  const revenue = price / (1 + vat.price / 100);
-  const costs = (cogs + (extra.shipping ?? 0) + (extra.other ?? 0)) / (1 + vat.costs / 100) + fee;
-  if (costs >= revenue) return Infinity;
-  return revenue / (revenue - costs);
+  if (cogs >= price) return Infinity;
+  return price / (price - cogs);
 }
 
 /** Abaixo de 1,50 verde · 1,50 a 1,70 amarelo · 1,70 a 2,00 laranja · acima de 2,00 vermelho. */
@@ -334,7 +334,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
                 <th className="w-28 px-3 py-2.5 text-left font-medium" title="Taxa do Shopify Payments: % do preço + valor fixo por encomenda">Taxa Shopify</th>
                 <th className="w-28 px-2 py-2.5 text-left font-medium">Outros</th>
                 <th className="px-3 py-2.5 text-right font-medium">Custo total</th>
-                <th className="px-4 py-2.5 text-right font-medium" title="Breakeven ROAS: receita ÷ (receita − custos totais), sem IVA">BER</th>
+                <th className="px-4 py-2.5 text-right font-medium" title="BER simples: preço ÷ (preço − Custo do COG)">BER</th>
               </tr>
             </thead>
             <tbody>
@@ -405,7 +405,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
           </table>
         </div>
         <p className="text-xs text-muted-foreground">
-          BER (breakeven ROAS) = receita ÷ (receita − custos totais), com o IVA retirado conforme escolhido acima. Custos totais = COG + envio + taxa Shopify + outros. A taxa é a de uma encomenda só com este produto: com mais artigos na encomenda, o valor fixo divide-se e o custo por produto desce.
+          BER simples = preço ÷ (preço − Custo do COG). Envio, taxa Shopify, outros e IVA não entram no BER; o Custo total continua a mostrar todos os custos. A taxa é a de uma encomenda só com este produto: com mais artigos na encomenda, o valor fixo divide-se e o custo por produto desce.
           Abaixo deste ROAS o produto dá prejuízo nos anúncios.
         </p>
       </div>
