@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, Pencil, Plus, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { activeStoreId, useStore, useStoreTick, type Store } from "@/lib/store";
@@ -8,12 +8,14 @@ import { forStore } from "@/lib/expenses";
 import { statsBetween } from "@/lib/period-stats";
 import { fmtMoney } from "@/components/profit-sheet/format";
 import { useStores } from "@/components/cases/store-overview";
+import { listMembers } from "@/lib/team";
 
 // Gestão de Contas: o dinheiro do negócio desde sempre (faturação, lucro real), as dívidas por pagar
 // e os reembolsos que os fornecedores ainda devem. Dívidas e reembolsos valem para o negócio todo ou para uma loja.
 
 export const DEBTS_KEY = "fv.v2.accounts.debts";
 export const SUPPLIER_REFUNDS_KEY = "fv.v2.accounts.supplierRefunds";
+export const CAPITAL_KEY = "fv.v2.accounts.capital";
 
 type Entry = { id: string; who: string; description: string; amount: number; date: string; scope: string; done: boolean; doneAt?: string | null };
 
@@ -36,10 +38,19 @@ export function Accounts({ today }: { today: string }) {
   const { stores } = useStores();
   const [debtsAll, setDebts] = useStore<Entry[]>(DEBTS_KEY, noEntries);
   const [refundsAll, setRefunds] = useStore<Entry[]>(SUPPLIER_REFUNDS_KEY, noEntries);
+  const [capitalAll, setCapital] = useStore<Entry[]>(CAPITAL_KEY, noEntries);
   const active = activeStoreId();
   const ids = stores.map((s) => s.id);
   const debts = forStore(debtsAll, active, ids);
   const refunds = forStore(refundsAll, active, ids);
+  const capital = forStore(capitalAll, active, ids);
+  // Pessoas para escolher no capital: quem já investiu + utilizadores da equipa.
+  const [team, setTeam] = useState<string[]>([]);
+  useEffect(() => {
+    listMembers().then((m) => setTeam(m.map((x) => x.username))).catch(() => {});
+  }, []);
+  const people = [...new Set([...capitalAll.map((c) => c.who), ...team].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const byPerson = [...capital.reduce((m, c) => m.set(c.who, (m.get(c.who) ?? 0) + c.amount), new Map<string, number>())].sort((a, b) => b[1] - a[1]);
 
   const since = useMemo(() => firstDataDay(today), [today, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = useMemo(() => statsBetween(since, today, today), [since, today, tick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -49,7 +60,9 @@ export function Accounts({ today }: { today: string }) {
   const debtsPaid = sum(debts.filter((d) => d.done));
   const refundsOpen = sum(refunds.filter((r) => !r.done));
   const refundsIn = sum(refunds.filter((r) => r.done));
-  const cash = all.finalProfit + refundsIn - debtsPaid;
+  const invested = sum(capital);
+  const cash = invested + all.finalProfit + refundsIn - debtsPaid;
+  const roi = invested > 0 ? (all.finalProfit / invested) * 100 : null;
   const future = cash + refundsOpen - debtsOpen;
   const overdue = debts.filter((d) => !d.done && d.date && d.date < today);
 
@@ -57,14 +70,36 @@ export function Accounts({ today }: { today: string }) {
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">Desde {dayPt(since)} até hoje · {active === "all" ? "todas as lojas" : stores.find((s) => s.id === active)?.name ?? "esta loja"}</p>
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+        <Card label="Capital investido" value={fmtMoney(invested)} sub={roi === null ? "regista as entradas de capital em baixo" : `retorno ${roi.toFixed(1).replace(".", ",")}% (lucro real ÷ capital)`} />
         <Card label="Faturação desde sempre" value={fmtMoney(all.totals.netRev)} sub={`${fmtMoney(all.totals.gross)} bruto · ${all.totals.orders} encomendas`} />
         <Card label="Lucro real desde sempre" value={fmtMoney(all.finalProfit)} tone={all.finalProfit >= 0 ? "good" : "bad"} sub={`lucro ${fmtMoney(all.totals.profit)} − ${fmtMoney(all.expenses)} de despesas`} />
-        <Card label="Dinheiro em caixa (estimado)" value={fmtMoney(cash)} tone={cash >= 0 ? "good" : "bad"} sub={`lucro real + ${fmtMoney(refundsIn)} de fornecedores − ${fmtMoney(debtsPaid)} de dívidas pagas`} />
+        <Card label="Dinheiro em caixa (estimado)" value={fmtMoney(cash)} tone={cash >= 0 ? "good" : "bad"} sub={`${fmtMoney(invested)} de capital + lucro real + ${fmtMoney(refundsIn)} de fornecedores − ${fmtMoney(debtsPaid)} de dívidas pagas`} />
         <Card label="Posição depois de acertos" value={fmtMoney(future)} tone={future >= 0 ? "good" : "bad"} sub={`caixa + ${fmtMoney(refundsOpen)} a receber − ${fmtMoney(debtsOpen)} por pagar`} />
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-2">
+      <section className="grid gap-4 xl:grid-cols-3">
+        <EntryList
+          title="Capital investido"
+          total={invested}
+          totalLabel="investidos"
+          whoLabel="Quem investiu"
+          dateLabel="Data"
+          doneLabel=""
+          undoLabel=""
+          markLabel=""
+          empty="Sem capital registado."
+          warn={null}
+          today={today}
+          entries={capital}
+          raw={capitalAll}
+          setAll={setCapital}
+          stores={stores}
+          active={active}
+          noDone
+          people={people}
+          summary={byPerson.length > 1 ? byPerson.map(([w, v]) => `${w} ${fmtMoney(v)}`).join(" · ") : null}
+        />
         <EntryList
           title="Dívidas a futuro"
           total={debtsOpen}
@@ -122,14 +157,14 @@ const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2
 function EntryList(props: {
   title: string; total: number; totalLabel: string; whoLabel: string; dateLabel: string; doneLabel: string; undoLabel: string; markLabel: string;
   empty: string; warn: string | null; today: string; entries: Entry[]; raw: Entry[]; setAll: (f: (p: Entry[]) => Entry[]) => void;
-  stores: Store[]; active: string; overdueTone?: boolean;
+  stores: Store[]; active: string; overdueTone?: boolean; noDone?: boolean; people?: string[]; summary?: string | null;
 }) {
   const { entries, raw, setAll, today } = props;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
-  const open = entries.filter((e) => !e.done).sort((a, b) => (a.date || "9").localeCompare(b.date || "9"));
-  const done = entries.filter((e) => e.done).sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
+  const open = entries.filter((e) => props.noDone || !e.done).sort((a, b) => (props.noDone ? (b.date || "").localeCompare(a.date || "") : (a.date || "9").localeCompare(b.date || "9")));
+  const done = entries.filter((e) => !props.noDone && e.done).sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
   const scopeName = (s: string) => (s === "business" || !s ? "Negócio" : props.stores.find((x) => x.id === s)?.name ?? "Loja");
   const defaultScope = props.active !== "all" && props.stores.some((s) => s.id === props.active) ? props.active : "business";
   const save = (v: Omit<Entry, "id" | "done">, id?: string) => {
@@ -150,16 +185,16 @@ function EntryList(props: {
           </p>
           <p className="text-xs text-muted-foreground">
             {e.description ? `${e.description} · ` : ""}
-            {e.done ? `${props.doneLabel.toLowerCase()} ${e.doneAt ? dayPt(e.doneAt) : ""}` : e.date ? (
+            {props.noDone ? (e.date ? dayPt(e.date) : "sem data") : e.done ? `${props.doneLabel.toLowerCase()} ${e.doneAt ? dayPt(e.doneAt) : ""}` : e.date ? (
               <span className={cn(props.overdueTone && e.date < today && "text-red-400")}>{props.dateLabel.toLowerCase()} {dayPt(e.date)}{props.overdueTone && e.date < today ? " · vencida" : ""}</span>
             ) : "sem data"}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <span className="font-semibold tabular-nums">{fmtMoney(e.amount)}</span>
-          <button title={e.done ? props.undoLabel : props.markLabel} aria-label={e.done ? props.undoLabel : props.markLabel} onClick={() => setAll((p) => p.map((x) => (x.id === e.id ? { ...x, done: !x.done, doneAt: x.done ? null : today } : x)))} className={cn("rounded-md border px-2 py-1 text-xs", e.done ? "border-border text-muted-foreground hover:bg-muted" : "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10")}>
+          {!props.noDone && <button title={e.done ? props.undoLabel : props.markLabel} aria-label={e.done ? props.undoLabel : props.markLabel} onClick={() => setAll((p) => p.map((x) => (x.id === e.id ? { ...x, done: !x.done, doneAt: x.done ? null : today } : x)))} className={cn("rounded-md border px-2 py-1 text-xs", e.done ? "border-border text-muted-foreground hover:bg-muted" : "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10")}>
             {e.done ? <Undo2 className="size-3.5" /> : <span className="flex items-center gap-1"><Check className="size-3.5" /> {props.doneLabel}</span>}
-          </button>
+          </button>}
           <button aria-label="Editar" onClick={() => setEditing(e.id)} className="text-muted-foreground hover:text-foreground"><Pencil className="size-3.5" /></button>
           <button aria-label="Apagar" onClick={() => setAll((p) => p.filter((x) => x.id !== e.id))} className="invisible text-muted-foreground hover:text-red-400 group-hover:visible"><X className="size-3.5" /></button>
         </div>
@@ -171,6 +206,7 @@ function EntryList(props: {
         <div>
           <h2 className="font-semibold">{props.title}</h2>
           <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground tabular-nums">{fmtMoney(props.total)}</span> {props.totalLabel}{props.warn && <span className="text-red-400"> · {props.warn}</span>}</p>
+          {props.summary && <p className="mt-0.5 text-xs text-muted-foreground">{props.summary}</p>}
         </div>
         <button onClick={() => setAdding(true)} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">
           <Plus className="size-4" /> Adicionar
@@ -193,11 +229,12 @@ function EntryList(props: {
   );
 }
 
-function EntryForm({ whoLabel, dateLabel, stores, defaultScope, initial, onSave, onCancel }: {
-  whoLabel: string; dateLabel: string; stores: Store[]; defaultScope: string; initial?: Entry;
+function EntryForm({ whoLabel, dateLabel, stores, defaultScope, initial, onSave, onCancel, people }: {
+  whoLabel: string; dateLabel: string; stores: Store[]; defaultScope: string; initial?: Entry; people?: string[];
   onSave: (v: Omit<Entry, "id" | "done">) => void; onCancel: () => void;
 }) {
   const [who, setWho] = useState(initial?.who ?? "");
+  const [typing, setTyping] = useState(!people?.length || (!!initial?.who && !people.includes(initial.who)));
   const [description, setDescription] = useState(initial?.description ?? "");
   const [amount, setAmount] = useState(initial ? String(initial.amount).replace(".", ",") : "");
   const [date, setDate] = useState(initial?.date ?? "");
@@ -212,7 +249,29 @@ function EntryForm({ whoLabel, dateLabel, stores, defaultScope, initial, onSave,
       }}
       className="grid gap-2 border-b border-border p-4 sm:grid-cols-2"
     >
-      <input autoFocus placeholder={whoLabel} value={who} onChange={(e) => setWho(e.target.value)} className={inputCls} />
+      {people && !typing ? (
+        <select
+          autoFocus
+          value={who}
+          onChange={(e) => {
+            if (e.target.value === "__new") {
+              setTyping(true);
+              setWho("");
+            } else setWho(e.target.value);
+          }}
+          className={inputCls}
+          aria-label={whoLabel}
+        >
+          <option value="">{whoLabel}…</option>
+          {people.map((p) => <option key={p} value={p}>{p}</option>)}
+          <option value="__new">+ Outra pessoa</option>
+        </select>
+      ) : (
+        <span className="flex gap-2">
+          <input autoFocus placeholder={whoLabel} value={who} onChange={(e) => setWho(e.target.value)} className={inputCls} />
+          {people?.length ? <button type="button" onClick={() => { setTyping(false); setWho(""); }} className="shrink-0 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted">Lista</button> : null}
+        </span>
+      )}
       <input placeholder="Valor €" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
       <input placeholder="Descrição (opcional)" value={description} onChange={(e) => setDescription(e.target.value)} className={cn(inputCls, "sm:col-span-2")} />
       <label className="flex items-center gap-2 text-sm text-muted-foreground"><span className="shrink-0">{dateLabel}</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} /></label>
