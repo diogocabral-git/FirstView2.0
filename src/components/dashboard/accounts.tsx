@@ -6,11 +6,6 @@ import { cn } from "@/lib/utils";
 import { activeStoreId, useStore, useStoreTick, type Store } from "@/lib/store";
 import { forStore } from "@/lib/expenses";
 import { statsBetween } from "@/lib/period-stats";
-import { getDays, getFeeSettings } from "@/lib/data";
-import { sumDays } from "@/lib/profit-sheet";
-import { MONTHS_SHORT } from "@/lib/dates";
-import { formatCurrency } from "@/lib/utils";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fmtMoney } from "@/components/profit-sheet/format";
 import { useStores } from "@/components/cases/store-overview";
 import { listMembers } from "@/lib/team";
@@ -70,22 +65,6 @@ export function Accounts({ today }: { today: string }) {
   const since = useMemo(() => firstDataDay(today), [today, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = useMemo(() => statsBetween(since, today, today), [since, today, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Reembolsos dados a clientes (Profit Sheet), mês a mês desde o início.
-  const refundMonths = useMemo(() => {
-    const fees = getFeeSettings();
-    const out: { key: string; label: string; value: number; rate: number | null }[] = [];
-    let y = Number(since.slice(0, 4));
-    let m = Number(since.slice(5, 7)) - 1;
-    while (`${y}-${String(m + 1).padStart(2, "0")}` <= today.slice(0, 7)) {
-      const key = `${y}-${String(m + 1).padStart(2, "0")}`;
-      const t = sumDays(getDays(`${key}-01`, `${key}-31`), fees);
-      out.push({ key, label: `${MONTHS_SHORT[m].toUpperCase()} ${String(y).slice(2)}`, value: t.reversals, rate: t.gross ? (t.reversals / t.gross) * 100 : null });
-      if (++m === 12) { m = 0; y++; }
-    }
-    return out;
-  }, [since, today, tick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const refundsTotal = refundMonths.reduce((a, x) => a + x.value, 0);
-
   const sum = (l: Entry[]) => l.reduce((a, x) => a + x.amount, 0);
   const debtsOpen = sum(debts.filter((d) => !d.done));
   const debtsPaid = sum(debts.filter((d) => d.done));
@@ -105,34 +84,6 @@ export function Accounts({ today }: { today: string }) {
         <Card label="Lucro real desde sempre" value={fmtMoney(all.finalProfit)} tone={all.finalProfit >= 0 ? "good" : "bad"} sub={`lucro ${fmtMoney(all.totals.profit)} − ${fmtMoney(all.expenses)} de despesas`} />
         <Card label="Dinheiro em caixa (estimado)" value={fmtMoney(cash)} tone={cash >= 0 ? "good" : "bad"} sub={`${fmtMoney(invested)} de capital + lucro real + ${fmtMoney(refundsIn)} de fornecedores − ${fmtMoney(debtsPaid)} de dívidas pagas`} />
         <Card label="Posição depois de acertos" value={fmtMoney(future)} tone={future >= 0 ? "good" : "bad"} sub={`caixa + ${fmtMoney(refundsOpen)} a receber − ${fmtMoney(debtsOpen)} por pagar`} />
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-semibold">Reembolsos dados por mês</h2>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground tabular-nums">{fmtMoney(refundsTotal)}</span> desde sempre
-            {all.totals.gross ? ` · ${((refundsTotal / all.totals.gross) * 100).toFixed(1).replace(".", ",")}% da faturação bruta` : ""}
-          </p>
-        </div>
-        <div className="mt-4 h-56">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={refundMonths} margin={{ top: 16, right: 8, left: 8, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} />
-              <YAxis tickLine={false} axisLine={false} width={56} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={(v: number) => formatCurrency(v, { compact: true })} />
-              <Tooltip
-                cursor={{ fill: "var(--muted)" }}
-                contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }}
-                formatter={(v, _n, item) => {
-                  const rate = (item?.payload as { rate: number | null } | undefined)?.rate;
-                  return [`${fmtMoney(Number(v))}${rate != null ? ` · ${rate.toFixed(1).replace(".", ",")}% do bruto` : ""}`, "Reembolsos"];
-                }}
-              />
-              <Bar dataKey="value" fill="#f87171" radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} label={{ position: "top", fill: "var(--muted-foreground)", fontSize: 11, formatter: (v: unknown) => (Number(v) > 0 ? formatCurrency(Number(v), { compact: true }) : "") }} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
       </section>
 
       <section className="grid gap-4 xl:grid-cols-3">
