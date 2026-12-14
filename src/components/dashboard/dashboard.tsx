@@ -13,6 +13,7 @@ import { lastMonths, statsBetween } from "@/lib/period-stats";
 import { fmtMoney, fmtPct, fmtX } from "@/components/profit-sheet/format";
 import { Greeting } from "./greeting";
 import { CommandCenter } from "./command-center";
+import { Accounts } from "./accounts";
 
 import { RangePicker, customLabel, type Custom, type Range } from "@/components/ui/range-picker";
 
@@ -28,12 +29,14 @@ export function Dashboard() {
 
 function DashboardInner() {
   const [today] = useState(todayInLisbon);
-  const [tab, setTabState] = useState<"dashboard" | "command">(() =>
-    new URLSearchParams(location.search).get("tab") === "command" ? "command" : "dashboard",
-  );
-  const setTab = (t: "dashboard" | "command") => {
+  type Tab = "dashboard" | "command" | "accounts";
+  const [tab, setTabState] = useState<Tab>(() => {
+    const t = new URLSearchParams(location.search).get("tab");
+    return t === "command" || t === "accounts" ? t : "dashboard";
+  });
+  const setTab = (t: Tab) => {
     setTabState(t);
-    history.replaceState(null, "", t === "command" ? "?tab=command" : location.pathname);
+    history.replaceState(null, "", t === "dashboard" ? location.pathname : `?tab=${t}`);
   };
   return (
     <div className="space-y-6">
@@ -45,13 +48,14 @@ function DashboardInner() {
         {([
           ["dashboard", "Dashboard"],
           ["command", "Command Center"],
+          ["accounts", "Gestão de Contas"],
         ] as const).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} className={cn("rounded-md px-4 py-1.5", tab === key ? "bg-muted font-medium" : "text-muted-foreground")}>
             {label}
           </button>
         ))}
       </div>
-      {tab === "dashboard" ? <Analytics today={today} /> : <CommandCenter today={today} />}
+      {tab === "dashboard" ? <Analytics today={today} /> : tab === "command" ? <CommandCenter today={today} /> : <Accounts today={today} />}
     </div>
   );
 }
