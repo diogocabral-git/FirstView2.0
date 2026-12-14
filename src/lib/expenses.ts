@@ -16,7 +16,7 @@ export type Expense = {
   amount: number;
   date: string;
   scope: "business" | string; // "business" = todo o negócio; ou id da loja
-};
+} & Converted;
 
 export type Subscription = {
   id: string;
@@ -27,7 +27,21 @@ export type Subscription = {
   startDate: string;
   endDate: string | null; // terminada: já não conta a partir do mês seguinte
   scope: "business" | string;
-};
+} & Converted;
+
+/** Valor introduzido noutra moeda: `amount` fica sempre em euros; guarda-se o original e o câmbio usado. */
+export type Converted = { currency?: string; originalAmount?: number; rate?: number };
+export const EXPENSE_CURRENCIES = ["EUR", "GBP", "USD", "CHF", "SEK", "DKK", "NOK", "PLN", "CZK", "AUD", "CAD"];
+export const CURRENCY_SYMBOL: Record<string, string> = { EUR: "€", GBP: "£", USD: "$" };
+
+/** Converte para euros com o câmbio do dia (BCE). Em euros não pede nada. */
+export async function toEuros(value: number, currency: string, date: string): Promise<{ amount: number } & Converted> {
+  if (!currency || currency === "EUR") return { amount: value, currency: undefined, originalAmount: undefined, rate: undefined };
+  const res = await fetch(`/api/fx?from=${encodeURIComponent(currency)}&date=${encodeURIComponent(date)}`);
+  const j = (await res.json().catch(() => ({}))) as { rate?: number; error?: string };
+  if (!res.ok || !j.rate) throw new Error(j.error ?? "Não foi possível obter o câmbio.");
+  return { amount: Math.round(value * j.rate * 100) / 100, currency, originalAmount: value, rate: j.rate };
+}
 
 export const EXPENSES_KEY = "fv.v2.expenses";
 export const SUBSCRIPTIONS_KEY = "fv.v2.subscriptions";

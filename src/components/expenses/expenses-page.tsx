@@ -9,7 +9,7 @@ import { useStores } from "@/components/cases/store-overview";
 import { addDays, MONTHS_LONG, MONTHS_SHORT, shiftMonth, todayInLisbon } from "@/lib/dates";
 import { PeriodSelect, customLabel, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 import {
-  EXPENSES_KEY, expenseCategories, forStore, initialExpenses, initialSubscriptions, monthExpenses, subscriptionChargeInMonth, SUBSCRIPTIONS_KEY,
+  CURRENCY_SYMBOL, EXPENSE_CURRENCIES, EXPENSES_KEY, expenseCategories, forStore, toEuros, initialExpenses, initialSubscriptions, monthExpenses, subscriptionChargeInMonth, SUBSCRIPTIONS_KEY,
   type Expense, type ExpenseCategory, type Subscription,
 } from "@/lib/expenses";
 
@@ -146,6 +146,7 @@ function ExpensesInner() {
                   <li key={e.id} className="group flex items-center justify-between px-4 py-2.5">
                     <span className="flex items-center gap-2">{e.description}<ScopeTag label={scopeLabel(e.scope)} split={split(e.scope)} /></span>
                     <span className="flex items-center gap-2 tabular-nums">
+                      <Original x={e} />
                       {money(e.amount)}
                       <button aria-label="Editar despesa" onClick={() => setEditing(e.id)} className="invisible text-muted-foreground hover:text-foreground group-hover:visible">
                         <Pencil className="size-3.5" />
@@ -231,6 +232,7 @@ function ExpensesInner() {
                   {s.endDate && <span className="text-xs text-amber-400">termina {s.endDate}</span>}
                 </div>
                 <div className="flex items-center gap-3">
+                  <Original x={s} />
                   <span className="tabular-nums">{money(s.amount)}</span>
                   <button aria-label="Editar subscrição" onClick={() => setEditing(s.id)} className="text-muted-foreground hover:text-foreground">
                     <Pencil className="size-3.5" />
@@ -300,30 +302,75 @@ function ScopeSelect({ stores, value, onChange }: { stores: Store[]; value: stri
   );
 }
 
+function CurrencySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={cn(inputCls, "w-24 shrink-0")} aria-label="Moeda">
+      {EXPENSE_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+    </select>
+  );
+}
+
+function ConvertNote({ currency, error }: { currency: string; error: string | null }) {
+  if (error) return <p className="text-xs text-red-400">{error}</p>;
+  if (currency === "EUR") return null;
+  return <p className="text-xs text-muted-foreground">Ao guardar, converte para euros com o câmbio do BCE desse dia.</p>;
+}
+
+function useConvert() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const convert = async (value: number, currency: string, date: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      return await toEuros(value, currency, date);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível converter.");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, convert };
+}
+
+/** Valor original ao lado do valor em euros (ex.: "449,00 £"). */
+function Original({ x }: { x: { currency?: string; originalAmount?: number } }) {
+  if (!x.currency || x.currency === "EUR" || x.originalAmount === undefined) return null;
+  const v = new Intl.NumberFormat("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x.originalAmount);
+  return <span className="text-xs text-muted-foreground" title="Valor original, convertido para euros">{v} {CURRENCY_SYMBOL[x.currency] ?? x.currency}</span>;
+}
+
 function ExpenseForm({ stores, defaultScope, defaultDate, initial, onSave, onCancel }: {
   stores: Store[]; defaultScope: string; defaultDate: string; initial?: Expense;
   onSave: (e: Omit<Expense, "id" | "category">, category?: ExpenseCategory) => void; onCancel: () => void;
 }) {
   const [scope, setScope] = useState(initial?.scope || defaultScope);
   const [description, setDescription] = useState(initial?.description ?? "");
-  const [amount, setAmount] = useState(initial ? String(initial.amount).replace(".", ",") : "");
+  const [amount, setAmount] = useState(initial ? String(initial.originalAmount ?? initial.amount).replace(".", ",") : "");
+  const [currency, setCurrency] = useState(initial?.currency ?? "EUR");
   const [date, setDate] = useState(initial?.date ?? defaultDate);
   const [category, setCategory] = useState<ExpenseCategory | undefined>(initial?.category);
+  const { busy, error, convert } = useConvert();
   const value = Number(amount.replace(",", "."));
-  const valid = description.trim() && value > 0;
+  const valid = description.trim() && value > 0 && !busy;
   return (
     <form
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (valid) onSave({ description: description.trim(), amount: value, date, scope }, category);
+        if (!valid) return;
+        const eur = await convert(value, currency, date);
+        if (eur) onSave({ description: description.trim(), date, scope, ...eur }, category);
       }}
       className="space-y-2 border-t border-border p-3"
     >
       <input autoFocus placeholder="Descrição (ex.: edição de vídeo)" value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} />
       <div className="flex gap-2">
-        <input placeholder="Valor €" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
+        <input placeholder="Valor" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
+        <CurrencySelect value={currency} onChange={setCurrency} />
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
       </div>
+      <ConvertNote currency={currency} error={error} />
       <ScopeSelect stores={stores} value={scope} onChange={setScope} />
       {category && (
         <select value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)} className={inputCls} aria-label="Categoria">
@@ -331,7 +378,7 @@ function ExpenseForm({ stores, defaultScope, defaultDate, initial, onSave, onCan
         </select>
       )}
       <div className="flex gap-2">
-        <button disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
+        <button disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{busy ? "A converter…" : "Guardar"}</button>
         <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
       </div>
     </form>
@@ -344,22 +391,29 @@ function SubscriptionForm({ stores, defaultScope, defaultDate, initial, onSave, 
 }) {
   const [scope, setScope] = useState(initial?.scope || defaultScope);
   const [name, setName] = useState(initial?.name ?? "");
-  const [amount, setAmount] = useState(initial ? String(initial.amount).replace(".", ",") : "");
+  const [amount, setAmount] = useState(initial ? String(initial.originalAmount ?? initial.amount).replace(".", ",") : "");
+  const [currency, setCurrency] = useState(initial?.currency ?? "EUR");
+  const { busy, error, convert } = useConvert();
   const [category, setCategory] = useState<ExpenseCategory>(initial?.category ?? "operations");
   const [cycle, setCycle] = useState<"monthly" | "yearly">(initial?.cycle ?? "monthly");
   const [startDate, setStartDate] = useState(initial?.startDate ?? defaultDate);
   const value = Number(amount.replace(",", "."));
-  const valid = name.trim() && value > 0;
+  const valid = name.trim() && value > 0 && !busy;
   return (
     <form
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (valid) onSave({ name: name.trim(), amount: value, category, cycle, startDate, endDate: null, scope });
+        if (!valid) return;
+        const eur = await convert(value, currency, startDate);
+        if (eur) onSave({ name: name.trim(), category, cycle, startDate, endDate: null, scope, ...eur });
       }}
       className="grid gap-2 border-t border-border p-4 sm:grid-cols-2"
     >
       <input autoFocus placeholder="Nome (ex.: Claude)" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
-      <input placeholder="Valor €" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
+      <div className="flex gap-2">
+        <input placeholder="Valor" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
+        <CurrencySelect value={currency} onChange={setCurrency} />
+      </div>
       <select value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)} className={inputCls}>
         {expenseCategories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
       </select>
@@ -369,8 +423,9 @@ function SubscriptionForm({ stores, defaultScope, defaultDate, initial, onSave, 
       </select>
       <ScopeSelect stores={stores} value={scope} onChange={setScope} />
       <label className="flex items-center gap-2 text-sm text-muted-foreground">Começa em <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} /></label>
+      <div className="sm:col-span-2"><ConvertNote currency={currency} error={error} /></div>
       <div className="flex items-center gap-2">
-        <button disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">Guardar</button>
+        <button disabled={!valid} className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{busy ? "A converter…" : "Guardar"}</button>
         <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted">Cancelar</button>
       </div>
     </form>
