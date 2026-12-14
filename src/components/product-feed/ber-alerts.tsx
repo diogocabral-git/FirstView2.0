@@ -10,9 +10,9 @@ import { FEED_KEY, type FeedProduct } from "@/lib/product-feed";
 import { fmtMoney } from "@/components/profit-sheet/format";
 import { StoreCards, domainOf, useStores, type CardData } from "@/components/cases/store-overview";
 import {
-  COGS_KEY, COLLECTIONS_KEY, COSTS_KEY, FEE_PLAN_KEY, SITE_KEY, VAT_KEY,
-  breakevenRoas, defaultFeePlan, groupProducts, noSite, noVat, txFee,
-  type Collection, type ExtraCosts, type FeePlan, type Item, type SiteSync, type Vat,
+  COGS_KEY, COLLECTIONS_KEY, COSTS_KEY, SITE_KEY, VAT_KEY,
+  breakevenRoas, groupProducts, noSite, noVat,
+  type Collection, type ExtraCosts, type Item, type SiteSync, type Vat,
 } from "./collections";
 import { shareByTitle } from "@/lib/cost-sheets-core";
 
@@ -38,7 +38,6 @@ export function storeBer(store: Store): StoreBer {
   const cogs = readStoreFor<Record<string, number>>(COGS_KEY, store.id, () => ({}));
   const costs = readStoreFor<Record<string, ExtraCosts>>(COSTS_KEY, store.id, () => ({}));
   const vat = readStoreFor<Vat>(VAT_KEY, store.id, noVat);
-  const plan = readStoreFor<FeePlan>(FEE_PLAN_KEY, store.id, defaultFeePlan);
 
   // Mesmos produtos do Product Feed: CSV + site, juntos pelo handle.
   const merged = new Map(groupProducts(products).map((i) => [i.key, i]));
@@ -63,8 +62,7 @@ export function storeBer(store: Store): StoreBer {
     }
     checked++;
     const extra = costs[item.key] ?? {};
-    const fee = txFee(item.price, plan) ?? 0;
-    const ber = breakevenRoas(item.price, cost, extra, vat, fee);
+    const ber = breakevenRoas(item.price, cost, extra, vat);
     if (ber === null) continue;
     const r = Math.round(ber * 100) / 100;
     if (r >= BER_MIN && r <= BER_MAX) continue;
@@ -72,7 +70,7 @@ export function storeBer(store: Store): StoreBer {
       item,
       ber,
       side: r > BER_HIGH ? "high" : r > BER_MAX ? "above" : "below",
-      total: cost + (extra.shipping ?? 0) + fee + (extra.other ?? 0),
+      total: cost + (extra.shipping ?? 0) + (extra.other ?? 0),
       collections: [...new Set(inCollections.get(item.key) ?? [])],
     });
   }
