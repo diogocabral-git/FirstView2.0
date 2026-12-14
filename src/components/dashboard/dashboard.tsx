@@ -183,10 +183,17 @@ function Analytics({ today }: { today: string }) {
         />
       </div>
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <Kpi label="Receita líquida" value={fmtMoney(cur.totals.netRev)} tone={hasPrev ? toneOf(cur.totals.netRev - prev.totals.netRev, 0, 0) : undefined} delta={hasPrev ? pct(cur.totals.netRev, prev.totals.netRev) : null} sub={hasPrev ? `${signed(cur.totals.netRev - prev.totals.netRev)} ${data.r.label}` : "sem dados no período anterior"} />
         <Kpi label="ROAS" value={fmtX(cur.totals.roas)} tone={beRoas === null || cur.totals.roas === null ? undefined : toneOf(cur.totals.roas, beRoas * 1.15, beRoas)} delta={hasPrev ? pct(cur.totals.roas, prev.totals.roas) : null} sub={`${fmtMoney(cur.totals.adSpend)} em anúncios${beRoas !== null ? ` · breakeven ${fmtX(beRoas)}` : ""}`} />
         <Kpi label="Lucro" value={fmtMoney(cur.totals.profit)} tone={cur.totals.days ? toneOf(cur.totals.profit, 0.01, 0) : undefined} delta={hasPrev ? pct(cur.totals.profit, prev.totals.profit) : null} sub={hasPrev ? `${signed(cur.totals.profit - prev.totals.profit)} ${data.r.label}` : "sem dados no período anterior"} />
+        <Kpi
+          label="Real Profit"
+          value={fmtMoney(cur.finalProfit)}
+          tone={cur.totals.days ? toneOf(cur.finalProfit, 0.01, 0) : undefined}
+          delta={hasPrev ? pct(cur.finalProfit, prev.finalProfit) : null}
+          sub={`lucro − ${fmtMoney(cur.expenses)} de despesas${cur.totals.netRev ? ` · margem ${fmtPct((cur.finalProfit / cur.totals.netRev) * 100)}` : ""}`}
+        />
         <Kpi label="Margem" value={fmtPct(cur.totals.margin)} tone={cur.totals.margin === null ? undefined : toneOf(cur.totals.margin, 15, 0)} delta={hasPrev && cur.totals.margin !== null && prev.totals.margin !== null ? cur.totals.margin - prev.totals.margin : null} unit="pp" sub="lucro sobre a receita líquida · ideal 15% ou mais" />
       </section>
 
