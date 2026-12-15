@@ -408,6 +408,12 @@ async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow
   if (!Object.keys(cogs).length) return null;
   const extra = shareByTitle((get("costs") ?? {}) as Record<string, { shipping?: number; other?: number }>, named);
   const byTitle = new Map((site?.data?.products ?? []).map((p) => [normTitle(p.title), p.handle]));
+  // Produtos que saíram do site (ex.: passados a rascunho) continuam com custo guardado pelo handle.
+  // Sem acesso ao produto na encomenda, liga-se o nome da linha ao handle (o handle é o nome em minúsculas com hífenes).
+  const handleKey = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['’]/g, "").replace(/&/g, " and ").split(/[^a-z0-9]+/).filter((w) => w && w !== "and").join("-");
+  const byHandleKey = new Map<string, string>();
+  for (const h of Object.keys(cogs)) if (!byHandleKey.has(handleKey(h))) byHandleKey.set(handleKey(h), h);
+  const handleFor = (title: string) => byTitle.get(normTitle(title)) ?? byHandleKey.get(handleKey(title));
   const unitCost = (handle: string | undefined) => {
     if (!handle || cogs[handle] === undefined) return null;
     const e = extra[handle] ?? {};
@@ -456,8 +462,8 @@ async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow
         // Quantidade atual: produtos tirados ou trocados por edição da encomenda não contam.
         const qty = li.currentQuantity ?? li.quantity;
         if (qty <= 0) continue;
-        const handle = li.product?.handle ?? byTitle.get(normTitle(li.title));
-        const cost = unitCost(handle);
+        const handle = li.product?.handle ?? handleFor(li.title);
+        const cost = unitCost(handle) ?? unitCost(handleFor(li.title));
         d.units += qty;
         if (cost === null) {
           d.missingUnits += qty;
