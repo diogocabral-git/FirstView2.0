@@ -140,6 +140,8 @@ export function Accounts({ today }: { today: string }) {
           undoLabel="Voltar a pôr a receber"
           markLabel="Marcar como recebido"
           empty="Sem reembolsos de fornecedor registados."
+          doneVisible
+          doneTotalLabel="reembolsado"
           warn={null}
           today={today}
           entries={refunds}
@@ -168,12 +170,13 @@ const inputCls = "w-full rounded-lg border border-border bg-background px-3 py-2
 function EntryList(props: {
   title: string; total: number; totalLabel: string; whoLabel: string; dateLabel: string; doneLabel: string; undoLabel: string; markLabel: string;
   empty: string; warn: string | null; today: string; entries: Entry[]; raw: Entry[]; setAll: (f: (p: Entry[]) => Entry[]) => void;
-  stores: Store[]; active: string; overdueTone?: boolean; noDone?: boolean; people?: string[]; summary?: string | null; statuses?: typeof DEBT_STATUSES;
+  stores: Store[]; active: string; overdueTone?: boolean; noDone?: boolean; doneVisible?: boolean; doneTotalLabel?: string; people?: string[]; summary?: string | null; statuses?: typeof DEBT_STATUSES;
 }) {
   const { entries, raw, setAll, today } = props;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const inline = !!props.doneVisible;
   const open = entries.filter((e) => props.noDone || !e.done).sort((a, b) => (props.noDone ? (b.date || "").localeCompare(a.date || "") : (a.date || "9").localeCompare(b.date || "9")));
   const done = entries.filter((e) => !props.noDone && e.done).sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
   const scopeName = (s: string) => (s === "business" || !s ? "Negócio" : props.stores.find((x) => x.id === s)?.name ?? "Loja");
@@ -231,7 +234,7 @@ function EntryList(props: {
       <div className="flex items-center justify-between gap-3 border-b border-border p-4">
         <div>
           <h2 className="font-semibold">{props.title}</h2>
-          <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground tabular-nums">{fmtMoney(props.total)}</span> {props.totalLabel}{props.warn && <span className="text-red-400"> · {props.warn}</span>}</p>
+          <p className="text-sm text-muted-foreground">{props.doneTotalLabel && <><span className="font-medium text-foreground tabular-nums">{fmtMoney(done.reduce((a, x) => a + x.amount, 0))}</span> {props.doneTotalLabel} · </>}<span className="font-medium text-foreground tabular-nums">{fmtMoney(props.total)}</span> {props.totalLabel}{props.warn && <span className="text-red-400"> · {props.warn}</span>}</p>
           {props.summary && <p className="mt-0.5 text-xs text-muted-foreground">{props.summary}</p>}
         </div>
         <button onClick={() => setAdding(true)} className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground">
@@ -241,9 +244,10 @@ function EntryList(props: {
       {adding && <EntryForm {...props} defaultScope={defaultScope} onSave={(v) => save(v)} onCancel={() => setAdding(false)} />}
       <ul className="divide-y divide-border text-sm">
         {open.map(row)}
-        {open.length === 0 && !adding && <li className="px-4 py-8 text-center text-muted-foreground">{done.length ? "Nada em aberto." : props.empty}</li>}
+        {inline && done.map(row)}
+        {open.length === 0 && !adding && !(inline && done.length) && <li className="px-4 py-8 text-center text-muted-foreground">{done.length ? "Nada em aberto." : props.empty}</li>}
       </ul>
-      {done.length > 0 && (
+      {done.length > 0 && !inline && (
         <div className="border-t border-border">
           <button onClick={() => setShowDone((s) => !s)} className="w-full px-4 py-2.5 text-left text-xs text-muted-foreground hover:text-foreground">
             {showDone ? "Esconder" : "Mostrar"} {done.length} {props.doneLabel.toLowerCase()}{done.length === 1 ? "" : "s"} · {fmtMoney(done.reduce((a, x) => a + x.amount, 0))}

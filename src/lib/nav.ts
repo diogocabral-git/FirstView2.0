@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileSpreadsheet, Wallet, Rss,
-  Eye, Tag, Gauge, GraduationCap, Undo2, ClipboardCheck, CreditCard, ShieldAlert, ListTodo, Users, CalendarDays, CalendarRange, CalendarClock,
+  Eye, Tag, Gauge, GraduationCap, Undo2, ClipboardCheck, CreditCard, ShieldAlert, ListTodo, Users, CalendarDays, CalendarRange, CalendarClock, PackageCheck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -14,6 +14,7 @@ export const navigation: NavGroup[] = [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
       { label: "Profit Sheet", href: "/profit-sheet", icon: FileSpreadsheet, description: "Lucro diário por loja: receita, COGS, anúncios e despesas." },
       { label: "Despesas", href: "/expenses", icon: Wallet, description: "Despesas fixas e variáveis (operações, equipa, pessoais, extra)." },
+      { label: "Reembolsos de Fornecedores", href: "/supplier-refunds", icon: PackageCheck, description: "Valores que os fornecedores devolveram, por dia e por encomenda." },
     ],
   },
   {
