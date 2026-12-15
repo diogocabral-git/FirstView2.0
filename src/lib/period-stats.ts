@@ -6,6 +6,8 @@ import { addDays, asDate, monthKey, shiftMonth, weekStart } from "./dates";
 import { getDays, getExpenses, getFeeSettings, getReports, getSubscriptions } from "./data";
 import { monthExpenses } from "./expenses";
 import { breakEvenRoas, daysInMonth, isoDate, sumDays, type Totals } from "./profit-sheet";
+import { readStore, readStoreFor, STORES_KEY, type Store } from "./store";
+import { caseConfigs, type CaseRecord } from "./cases";
 
 export type PeriodStats = {
   key: string;
@@ -14,6 +16,11 @@ export type PeriodStats = {
   to: string;
   totals: Totals;
   expenses: number;
+  /** Reembolsos da Shopify no período (já em euros). */
+  refunds: number;
+  /** Chargebacks não ganhos (abertos ou perdidos) + taxas, em euros. */
+  chargebacks: number;
+  /** Real Profit: lucro − despesas − reembolsos − chargebacks. */
   finalProfit: number;
   refundRate: number | null;
   reportsSent: number;
@@ -40,6 +47,32 @@ export function expensesBetween(from: string, to: string) {
   return total;
 }
 
+/** Câmbio para euros: o do site de uma loja com essa moeda (Product Feed), senão um valor aproximado. */
+function eurRate(cur: string) {
+  if (!cur || cur === "EUR") return 1;
+  for (const st of readStore<Store[]>(STORES_KEY, () => [])) {
+    const site = readStoreFor<{ data?: { currency?: string; rate?: number } | null }>("fv.v2.feed.site", st.id, () => ({}));
+    if (site.data?.currency === cur && site.data.rate) return site.data.rate;
+  }
+  return ({ GBP: 1.17, USD: 0.92 } as Record<string, number>)[cur] ?? 1;
+}
+
+/**
+ * Custo dos chargebacks com data no intervalo, em euros: o valor de todos os que não foram ganhos
+ * (em aberto a Shopify já o reteve; se forem ganhos, deixam de contar) + a taxa de todos.
+ */
+export function chargebacksBetween(from: string, to: string) {
+  const config = caseConfigs.chargebacks;
+  const won = new Set(config.statuses.filter((s) => s.won).map((s) => s.key));
+  let total = 0;
+  for (const r of readStore<CaseRecord[]>(config.storageKey, () => [])) {
+    if (!r.date || r.date < from || r.date > to) continue;
+    const rate = eurRate(String(r.currency || "EUR"));
+    total += ((won.has(r.status) ? 0 : Number(r.amount) || 0) + (Number(r.fee) || 0)) * rate;
+  }
+  return Math.round(total * 100) / 100;
+}
+
 export function statsBetween(from: string, to: string, today: string, label = "", key = from): PeriodStats {
   const fees = getFeeSettings();
   const totals = sumDays(getDays(from, to), fees);
@@ -52,6 +85,8 @@ export function statsBetween(from: string, to: string, today: string, label = ""
     if (reports[d]?.submittedAt) reportsSent++;
   }
   const expenses = expensesBetween(from, to < today ? to : today);
+  const refunds = totals.reversals;
+  const chargebacks = chargebacksBetween(from, to);
   return {
     key,
     label,
@@ -59,7 +94,9 @@ export function statsBetween(from: string, to: string, today: string, label = ""
     to,
     totals,
     expenses,
-    finalProfit: totals.profit - expenses,
+    refunds,
+    chargebacks,
+    finalProfit: totals.profit - expenses - refunds - chargebacks,
     refundRate: totals.gross ? (totals.reversals / totals.gross) * 100 : null,
     reportsSent,
     reportDays,
