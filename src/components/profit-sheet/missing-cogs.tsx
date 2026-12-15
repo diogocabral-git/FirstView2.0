@@ -14,7 +14,7 @@ import type { DayInput } from "@/lib/profit-sheet";
 // Produtos vendidos sem COGS: junta os avisos "COGS em falta" de todos os dias da Profit Sheet
 // e mostra cada produto uma vez, com os dias em que foi vendido. O custo pode ser posto aqui mesmo.
 
-type Item = { store: string; storeName: string; title: string; days: string[]; key: string | null; cost?: number; image?: string };
+type Item = { store: string; storeName: string; title: string; days: string[]; orders: string[]; key: string | null; cost?: number; image?: string };
 
 /** Meses gravados da Profit Sheet de uma loja (procura as chaves no browser). */
 function monthsOf(storeId: string) {
@@ -53,9 +53,11 @@ function Inner() {
     const out: Item[] = [];
     for (const id of ids) {
       const byTitle = new Map<string, Set<string>>();
+      const ordersOf = new Map<string, Set<string>>();
       for (const ym of monthsOf(id)) {
         for (const d of readStoreFor<DayInput[]>(`fv.v2.ps.${ym}`, id, () => [])) {
           for (const t of d.cogsMissing ?? []) byTitle.set(t, (byTitle.get(t) ?? new Set()).add(d.date));
+          for (const [t, list] of Object.entries(d.cogsMissingOrders ?? {})) for (const o of list) ordersOf.set(t, (ordersOf.get(t) ?? new Set()).add(o));
         }
       }
       if (!byTitle.size) continue;
@@ -69,7 +71,7 @@ function Inner() {
       for (const p of site.data?.products ?? []) if (p.image) images.set(p.handle, p.image);
       for (const [title, days] of byTitle) {
         const key = find(title);
-        out.push({ store: id, storeName: stores.find((s) => s.id === id)?.name ?? "Loja", title, days: [...days].sort().reverse(), key, cost: key && cogs[key] ? cogs[key] : undefined, image: key ? images.get(key) : undefined });
+        out.push({ store: id, storeName: stores.find((s) => s.id === id)?.name ?? "Loja", title, days: [...days].sort().reverse(), orders: [...(ordersOf.get(title) ?? [])].sort().reverse(), key, cost: key && cogs[key] ? cogs[key] : undefined, image: key ? images.get(key) : undefined });
       }
     }
     return out.sort((a, b) => b.days[0].localeCompare(a.days[0]) || b.days.length - a.days.length);
@@ -117,6 +119,14 @@ function Inner() {
           <span className="font-medium text-foreground">{i.days.length}</span> dia{i.days.length === 1 ? "" : "s"}
           <span className="block text-xs">{i.days.slice(0, 8).map(dayShort).join(", ")}{i.days.length > 8 ? ` e mais ${i.days.length - 8}` : ""}</span>
         </td>
+        <td className="px-4 py-3">
+          {i.orders.length ? (
+            <span className="flex max-w-xs flex-wrap gap-1">
+              {i.orders.slice(0, 6).map((o) => <span key={o} className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium tabular-nums">{o}</span>)}
+              {i.orders.length > 6 && <span className="text-xs text-muted-foreground">e mais {i.orders.length - 6}</span>}
+            </span>
+          ) : <span className="text-xs text-muted-foreground" title="Carrega em Shopify → Sincronizar tudo na Profit Sheet para ir buscar as encomendas.">por sincronizar</span>}
+        </td>
         <td className="whitespace-nowrap px-4 py-3 text-right">
           {i.cost !== undefined ? (
             <span className="tabular-nums text-emerald-400">{i.cost.toFixed(2).replace(".", ",")} €</span>
@@ -144,14 +154,14 @@ function Inner() {
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b border-border">
-            {["Produto", ...(showStore ? ["Loja"] : []), "Última venda", "Vendido em", "COGS"].map((h, i, a) => (
+            {["Produto", ...(showStore ? ["Loja"] : []), "Última venda", "Vendido em", "Encomendas", "COGS"].map((h, i, a) => (
               <th key={h} className={cn("whitespace-nowrap px-4 py-3 font-medium", i === a.length - 1 && "text-right")}>{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {list.map(row)}
-          {!list.length && <tr><td colSpan={showStore ? 5 : 4} className="px-4 py-12 text-center text-muted-foreground">{empty}</td></tr>}
+          {!list.length && <tr><td colSpan={showStore ? 6 : 5} className="px-4 py-12 text-center text-muted-foreground">{empty}</td></tr>}
         </tbody>
       </table>
     </div>

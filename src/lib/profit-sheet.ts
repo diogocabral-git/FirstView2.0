@@ -20,6 +20,8 @@ export type DayInput = {
   cvr: number | null; // conversion rate (%)
   /** Produtos vendidos nesse dia sem custo no Product Feed (o COGS fica incompleto). */
   cogsMissing?: string[];
+  /** Encomendas (#1234) de cada produto sem custo nesse dia. */
+  cogsMissingOrders?: Record<string, string[]>;
   /** Só na vista "Todas as lojas": valores já calculados com as taxas de cada loja. */
   fixed?: { metaAgency: number; googleAgency: number; cashback: number };
   note: string;
