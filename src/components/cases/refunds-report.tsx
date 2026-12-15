@@ -10,6 +10,7 @@ import { caseConfigs, outcomeOf, refundPctOf, type CaseLog, type CaseRecord } fr
 import { goHash, subscribeHash } from "@/components/cases/case-tracker";
 import { RefundsStores } from "@/components/cases/store-overview";
 import { RefundSheets } from "@/components/cases/refund-sheets";
+import { ShopRefunds } from "@/components/cases/shop-refunds";
 import { ChargebackStats } from "@/components/cases/chargeback-stats";
 import { PeriodSelect, initialPeriod, periodDates, type Period } from "@/components/ui/range-picker";
 
@@ -63,7 +64,7 @@ function Report() {
   const [today] = useState(todayInLisbon);
   const storeName = useActiveStoreName();
   const [period, setPeriod] = useState<Period>(() => initialPeriod(today));
-  const [source, setSource] = useState<"sheet" | "chargebacks">("sheet");
+  const [source, setSource] = useState<"shopify" | "sheet" | "chargebacks">("shopify");
   const span = periodDates(period.range, today, period.custom);
   const to = span.to < today ? span.to : today;
 
@@ -75,11 +76,11 @@ function Report() {
             <ArrowLeft className="size-4" /> Lojas
           </Link>
           <h1 className="text-2xl font-semibold">Reembolsos<span className="text-muted-foreground"> · {storeName}</span></h1>
-          <p className="text-muted-foreground">{source === "sheet" ? "Reembolsos registados pela equipa de CS nas sheets, guardados na plataforma." : "Chargebacks abertos no período: valores em disputa, taxas, ganhos vs perdidos e motivos."}</p>
+          <p className="text-muted-foreground">{source === "shopify" ? "Todos os reembolsos dados na Shopify; os que estão na sheet de CS aparecem identificados." : source === "sheet" ? "Reembolsos registados pela equipa de CS nas sheets, guardados na plataforma." : "Chargebacks abertos no período: valores em disputa, taxas, ganhos vs perdidos e motivos."}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-border bg-card p-0.5 text-sm">
-            {([["sheet", "Sheet de CS"], ["chargebacks", "Chargebacks"]] as const).map(([k, l]) => (
+            {([["shopify", "Shopify (todos)"], ["sheet", "Sheet de CS"], ["chargebacks", "Chargebacks"]] as const).map(([k, l]) => (
               <button key={k} onClick={() => setSource(k)} className={cn("rounded-md px-3 py-1.5 font-medium", source === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
             ))}
           </div>
@@ -87,7 +88,7 @@ function Report() {
         </div>
       </div>
 
-      {source === "sheet" ? <RefundSheets from={span.from} to={to} /> : <ChargebackStats from={span.from} to={to} />}
+      {source === "shopify" ? <ShopRefunds from={span.from} to={to} /> : source === "sheet" ? <RefundSheets from={span.from} to={to} /> : <ChargebackStats from={span.from} to={to} />}
     </div>
   );
 }

@@ -454,13 +454,17 @@ async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow
       throw e;
     }
     for (const o of res.orders.nodes) {
-      if (o.test || o.cancelledAt) continue;
+      if (o.test) continue;
       const date = fmt.format(new Date(o.createdAt));
+      // Encomendas canceladas mantêm o COGS (o produto já foi pago ao fornecedor), exceto
+      // as canceladas no próprio dia, que também saem do bruto.
+      const cancelled = !!o.cancelledAt;
+      if (cancelled && fmt.format(new Date(o.cancelledAt as string)) === date) continue;
       if (date < from || date > to) continue;
       const d = byDay.get(date) ?? { cogs: 0, units: 0, missingUnits: 0, missing: new Set<string>(), orders: new Map<string, Set<string>>() };
       for (const li of o.lineItems.nodes) {
         // Quantidade atual: produtos tirados ou trocados por edição da encomenda não contam.
-        const qty = li.currentQuantity ?? li.quantity;
+        const qty = cancelled ? li.quantity : li.currentQuantity ?? li.quantity;
         if (qty <= 0) continue;
         const handle = li.product?.handle ?? handleFor(li.title);
         const cost = unitCost(handle) ?? unitCost(handleFor(li.title));

@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { RefreshCw } from "lucide-react";
+import { ArrowLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { activeStoreId, readStoreFor } from "@/lib/store";
 import { dayShort } from "@/lib/dates";
 import { FEED_KEY, type FeedProduct } from "@/lib/product-feed";
-import { fmtCur, fmtPercent } from "@/components/cases/case-tracker";
+import { fmtCur, fmtPercent, goHash, subscribeHash } from "@/components/cases/case-tracker";
+import { SHEET_REFUNDS_KEY, type SheetRefund } from "@/lib/refund-sheets";
 import { COLLECTIONS_KEY, SITE_KEY, groupProducts, noSite, type Collection, type SiteSync } from "@/components/product-feed/collections";
 import type { RefundDetail } from "@/lib/shopify-sync";
 
@@ -16,6 +17,8 @@ import type { RefundDetail } from "@/lib/shopify-sync";
 const tooltipStyle = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" };
 const axisTick = { fill: "var(--muted-foreground)", fontSize: 12 };
 const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
+const orderKey = (o: string) => o.replace(/^#/, "").trim().toUpperCase();
+const dayLong = (iso: string) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "sem data");
 
 type Res = { refunds: RefundDetail[]; currency: string | null; orders?: number | null; linked: boolean; error?: string };
 export type Group = { label: string; value: number; count: number };
@@ -82,6 +85,17 @@ export function ShopRefunds({ from, to }: { from: string; to: string }) {
     };
   }, [storeId]);
 
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
+  const openDay = hash.match(/^loja\/dia=(\d{4}-\d{2}-\d{2})$/)?.[1] ?? null;
+  // Reembolsos registados pela equipa de CS (sheet), por encomenda.
+  const csRows = useMemo(() => readStoreFor<SheetRefund[]>(SHEET_REFUNDS_KEY, storeId, () => []), [storeId]);
+  const csByOrder = useMemo(() => {
+    const m = new Map<string, SheetRefund>();
+    for (const r of csRows) m.set(orderKey(r.order), r);
+    return m;
+  }, [csRows]);
+  const csOf = (order: string) => csByOrder.get(orderKey(order)) ?? null;
+
   const res = state.key === key ? state.res : null;
   if (!res) return <div className="flex h-60 items-center justify-center rounded-xl border border-border bg-card text-sm text-muted-foreground"><RefreshCw className="mr-2 size-4 animate-spin" /> A ler os reembolsos da Shopify…</div>;
   if (res.error) return <Notice>{res.error}</Notice>;
@@ -111,6 +125,82 @@ export function ShopRefunds({ from, to }: { from: string; to: string }) {
     const cols = collectionsOf(l.title);
     return (cols.length ? cols : ["Sem coleção"]).map((c) => ({ label: c, value: l.amount, key: r.id }));
   })));
+
+  const byWho = group(list.map((r) => ({ label: csOf(r.order) ? "Equipa de CS (na sheet)" : "Fora da sheet de CS", value: r.amount, key: r.id })));
+  const byDay = [...list.reduce((m, r) => {
+    const d = m.get(r.date) ?? { day: r.date, orders: new Set<string>(), total: 0, cs: 0, out: 0 };
+    d.orders.add(r.order);
+    d.total += r.amount;
+    if (csOf(r.order)) d.cs++;
+    else d.out++;
+    return m.set(r.date, d);
+  }, new Map<string, { day: string; orders: Set<string>; total: number; cs: number; out: number }>()).values()]
+    .map((d) => ({ ...d, orders: d.orders.size }))
+    .sort((a, b) => b.day.localeCompare(a.day));
+  const refundTable = (rows: RefundDetail[], title: string) => (
+<section className="overflow-hidden rounded-xl border border-border bg-card">
+      <div className="flex items-center justify-between border-b border-border px-5 py-3">
+        <span className="font-medium">{title} ({rows.length})</span>
+        <button onClick={() => setReload((n) => n + 1)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><RefreshCw className="size-4" /> Atualizar</button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-left text-muted-foreground">
+            <tr className="border-b border-border">
+              {["Dia", "Encomenda", "Dado por", "Produtos", "Motivo", "Nota", "Valor da encomenda", "Reembolsado", "%"].map((h, i) => (
+                <th key={h} className={cn("whitespace-nowrap px-4 py-3 font-medium", i >= 6 && "text-right")}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-border align-top last:border-0">
+                <td className="whitespace-nowrap px-4 py-3">{dayShort(r.date)}</td>
+                <td className="whitespace-nowrap px-4 py-3 font-medium">{r.order}</td>
+                <td className="px-4 py-3">
+                  {csOf(r.order) ? (
+                    <span title={csOf(r.order)!.notes || undefined} className="whitespace-nowrap rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-xs text-emerald-300">Equipa de CS</span>
+                  ) : (
+                    <span className="whitespace-nowrap rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-xs text-amber-300">Fora da sheet</span>
+                  )}
+                </td>
+                <td className="max-w-xs px-4 py-3">{[...new Set(r.lines.map((l) => (l.qty ? `${l.qty}× ${l.title}` : l.title)))].join(", ")}</td>
+                <td className="whitespace-nowrap px-4 py-3">{reasonOf(r.note)}</td>
+                <td className="max-w-xs px-4 py-3 text-muted-foreground">{r.note || "—"}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{money(r.orderTotal)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{money(r.amount)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{fmtPercent(Math.round(pctOf(r) * 10) / 10)}</td>
+              </tr>
+            ))}
+            {!rows.length && <tr><td colSpan={9} className="px-4 py-12 text-center text-muted-foreground">Não houve reembolsos neste dia.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+
+  if (openDay) {
+    const rows = list.filter((r) => r.date === openDay);
+    const dayTotal = rows.reduce((a, r) => a + r.amount, 0);
+    const out = rows.filter((r) => !csOf(r.order));
+    return (
+      <div className="space-y-6">
+        <div>
+          <button onClick={() => goHash("loja")} className="mb-1 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="size-4" /> Todos os dias
+          </button>
+          <h2 className="text-xl font-semibold">Reembolsos de {dayLong(openDay)}</h2>
+        </div>
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Stat label="Total reembolsado" value={money(dayTotal)} sub="neste dia" />
+          <Stat label="Encomendas reembolsadas" value={String(new Set(rows.map((r) => r.order)).size)} sub={`${rows.length} reembolso${rows.length === 1 ? "" : "s"}`} />
+          <Stat label="Pela equipa de CS" value={String(rows.length - out.length)} sub={money(dayTotal - out.reduce((a, r) => a + r.amount, 0))} />
+          <Stat label="Fora da sheet de CS" value={String(out.length)} sub={money(out.reduce((a, r) => a + r.amount, 0))} />
+        </section>
+        {refundTable(rows, "Reembolsos do dia")}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -159,6 +249,11 @@ export function ShopRefunds({ from, to }: { from: string; to: string }) {
           {byType.length ? <HBars data={byType} money={money} /> : <Empty />}
         </Card>
 
+        <Card title="Quem deu o reembolso" className="xl:col-span-3">
+          {byWho.length ? <HBars data={byWho} money={money} /> : <Empty />}
+          {byWho.length > 0 && <p className="mt-3 text-xs text-muted-foreground">&quot;Equipa de CS&quot;: a encomenda está na sheet de reembolsos da equipa. &quot;Fora da sheet&quot;: reembolso feito na Shopify sem registo na sheet (ex.: cancelamentos em massa).</p>}
+        </Card>
+
         <Card title="Produtos mais reembolsados" className="xl:col-span-3">
           {byProduct.length ? <HBars data={byProduct.slice(0, 10)} money={money} /> : <Empty />}
         </Card>
@@ -166,32 +261,34 @@ export function ShopRefunds({ from, to }: { from: string; to: string }) {
 
       <section className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <span className="font-medium">Reembolsos ({list.length})</span>
-          <button onClick={() => setReload((n) => n + 1)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><RefreshCw className="size-4" /> Atualizar</button>
+          <span className="font-medium">Dias com reembolso ({byDay.length})</span>
+          <div className="flex items-center gap-4">
+            <span className="text-sm tabular-nums text-muted-foreground">{money(total)} · {list.length} reembolso{list.length === 1 ? "" : "s"}</span>
+            <button onClick={() => setReload((n) => n + 1)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><RefreshCw className="size-4" /> Atualizar</button>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b border-border">
-                {["Dia", "Encomenda", "Produtos", "Motivo", "Nota", "Valor da encomenda", "Reembolsado", "%"].map((h, i) => (
-                  <th key={h} className={cn("whitespace-nowrap px-4 py-3 font-medium", i >= 5 && "text-right")}>{h}</th>
-                ))}
+                <th className="whitespace-nowrap px-4 py-3 font-medium">Dia</th>
+                <th className="whitespace-nowrap px-4 py-3 font-medium">Encomendas reembolsadas</th>
+                <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Equipa de CS · fora da sheet</th>
+                <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Reembolsado</th>
+                <th className="w-10" />
               </tr>
             </thead>
             <tbody>
-              {list.map((r) => (
-                <tr key={r.id} className="border-b border-border align-top last:border-0">
-                  <td className="whitespace-nowrap px-4 py-3">{dayShort(r.date)}</td>
-                  <td className="whitespace-nowrap px-4 py-3 font-medium">{r.order}</td>
-                  <td className="max-w-xs px-4 py-3">{[...new Set(r.lines.map((l) => (l.qty ? `${l.qty}× ${l.title}` : l.title)))].join(", ")}</td>
-                  <td className="whitespace-nowrap px-4 py-3">{reasonOf(r.note)}</td>
-                  <td className="max-w-xs px-4 py-3 text-muted-foreground">{r.note || "—"}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{money(r.orderTotal)}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{money(r.amount)}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{fmtPercent(Math.round(pctOf(r) * 10) / 10)}</td>
+              {byDay.map((d) => (
+                <tr key={d.day} onClick={() => goHash(`loja/dia=${d.day}`)} className="cursor-pointer border-b border-border last:border-0 hover:bg-muted/50">
+                  <td className="whitespace-nowrap px-4 py-3 font-medium">{dayLong(d.day)}</td>
+                  <td className="whitespace-nowrap px-4 py-3">{d.orders} encomenda{d.orders === 1 ? "" : "s"}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-muted-foreground">{d.cs} · <span className={d.out ? "text-amber-300" : undefined}>{d.out}</span></td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{money(d.total)}</td>
+                  <td className="px-3 py-3 text-muted-foreground"><ChevronRight className="size-4" /></td>
                 </tr>
               ))}
-              {!list.length && <tr><td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">Não houve reembolsos neste período.</td></tr>}
+              {!byDay.length && <tr><td colSpan={5} className="px-4 py-12 text-center text-muted-foreground">Não houve reembolsos neste período.</td></tr>}
             </tbody>
           </table>
         </div>

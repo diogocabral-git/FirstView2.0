@@ -7,7 +7,6 @@ import { getDays, getExpenses, getFeeSettings, getReports, getSubscriptions } fr
 import { monthExpenses } from "./expenses";
 import { breakEvenRoas, daysInMonth, isoDate, monthStorageKey, sumDays, type DayInput, type Totals } from "./profit-sheet";
 import { activeStoreId, isAllStores, readStore, readStoreFor, STORES_KEY, type Store } from "./store";
-import { SHEET_REFUNDS_KEY, type SheetRefund } from "./refund-sheets";
 import { caseConfigs, type CaseRecord } from "./cases";
 import { SUPPLIER_REFUNDS_KEY, type SupplierRefundEntry } from "./cost-sheets-core";
 
@@ -18,7 +17,7 @@ export type PeriodStats = {
   to: string;
   totals: Totals;
   expenses: number;
-  /** Reembolsos do período em euros (Sheet de CS quando a loja a tem, senão Shopify). */
+  /** Reembolsos do período em euros (todos os da Shopify). */
   refunds: number;
   /** Chargebacks não ganhos (abertos ou perdidos) + taxas, em euros. */
   chargebacks: number;
@@ -85,19 +84,12 @@ export function chargebacksBetween(from: string, to: string) {
   return Math.round(total * 100) / 100;
 }
 
-/**
- * Reembolsos do intervalo, em euros. Lojas com Sheet de CS usam o "reembolsado" da sheet
- * (o que a equipa registou); as outras usam os reembolsos lidos da Shopify.
- */
+/** Reembolsos do intervalo, em euros: todos os reembolsos dados na Shopify. */
 export function refundsBetween(from: string, to: string) {
   const ids = isAllStores() ? readStore<Store[]>(STORES_KEY, () => []).map((s) => s.id) : [activeStoreId()];
   let total = 0;
   for (const id of ids) {
-    const rows = readStoreFor<SheetRefund[]>(SHEET_REFUNDS_KEY, id, () => []);
-    if (rows.length) {
-      for (const r of rows) if (r.date >= from && r.date <= to) total += (r.refunded ?? 0) * eurRate(r.currency ?? "GBP");
-      continue;
-    }
+    // Todos os reembolsos dados na Shopify (já em EUR na Profit Sheet), não só os da sheet de CS.
     for (let ym = from.slice(0, 7); ym <= to.slice(0, 7); ) {
       const y = Number(ym.slice(0, 4));
       const m = Number(ym.slice(5, 7)) - 1;
