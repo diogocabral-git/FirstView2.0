@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { integrations, type IntegrationConnection } from "@/lib/integrations";
 import { createServiceClient } from "@/lib/supabase/server";
-import { lastFullDay, syncLink, type ShopifyLinkRow } from "@/lib/shopify-sync";
+import { fetchRefundDetails, lastFullDay, syncLink, todayIn, type ShopifyLinkRow } from "@/lib/shopify-sync";
+import { SHOP_REFUNDS_KEY, shopRefundsWindow, type ShopRefundsCache } from "@/lib/shop-refunds-cache";
 import { recheckAllCostSheets } from "@/lib/cost-sheets-server";
 
 export const maxDuration = 300;
@@ -58,8 +59,22 @@ export async function GET(request: Request) {
     }),
   );
 
+  // Reembolsos da Shopify (últimos 90 dias) guardados para a página de Reembolsos abrir logo.
+  const refunds = await Promise.allSettled(
+    ((links ?? []) as ShopifyLinkRow[]).map(async (link) => {
+      const win = shopRefundsWindow(todayIn(link.timezone));
+      const res = await fetchRefundDetails(link, supabase, win.from, win.to);
+      const value: ShopRefundsCache = { fetchedAt: new Date().toISOString(), ...win, currency: res.currency, linked: true, refunds: res.refunds };
+      const key = link.store_id === "main" ? SHOP_REFUNDS_KEY : SHOP_REFUNDS_KEY.replace("fv.v2.", `fv.v2.s.${link.store_id}.`);
+      const { error: e } = await supabase.from("user_data").upsert({ user_id: link.owner_id, key, value, updated_at: value.fetchedAt }, { onConflict: "user_id,key" });
+      if (e) throw new Error(e.message);
+      return { store: link.store_id, refunds: res.refunds.length };
+    }),
+  );
+
   return NextResponse.json({
     range,
+    refunds: refunds.map((r) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) })),
     results: results.map((r) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) })),
     costSheets,
     shopify: shopify.map((r) => (r.status === "fulfilled" ? r.value : { error: String(r.reason) })),

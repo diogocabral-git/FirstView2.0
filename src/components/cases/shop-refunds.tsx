@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { activeStoreId, readStoreFor } from "@/lib/store";
+import { activeStoreId, readStoreFor, writeStoreFor } from "@/lib/store";
+import { isoDate, monthStorageKey, type DayInput } from "@/lib/profit-sheet";
+import { SHOP_REFUNDS_KEY, isStale, shopRefundsWindow, type ShopRefundsCache } from "@/lib/shop-refunds-cache";
 import { dayShort } from "@/lib/dates";
 import { FEED_KEY, type FeedProduct } from "@/lib/product-feed";
 import { fmtCur, fmtPercent, goHash, subscribeHash } from "@/components/cases/case-tracker";
@@ -52,18 +54,61 @@ export function group(entries: { label: string; value: number; key: string }[]):
 
 export function ShopRefunds({ from, to }: { from: string; to: string }) {
   const storeId = activeStoreId();
-  const [state, setState] = useState<{ key: string; res: Res | null }>({ key: "", res: null });
+  // Os reembolsos ficam guardados na plataforma (últimos 90 dias) e aparecem logo;
+  // só se voltam a ler da Shopify quando têm mais de 24h ou ao carregar em "Atualizar".
+  const [cache, setCache] = useState<{ store: string; value: ShopRefundsCache | null }>(() => ({ store: storeId, value: readStoreFor<ShopRefundsCache | null>(SHOP_REFUNDS_KEY, storeId, () => null) }));
+  const cached = cache.store === storeId ? cache.value : readStoreFor<ShopRefundsCache | null>(SHOP_REFUNDS_KEY, storeId, () => null);
   const [reload, setReload] = useState(0);
+  const refreshKey = `${storeId}|${reload}`;
+  const [doneKey, setDoneKey] = useState("");
+  const refreshing = (isStale(cached) || reload > 0) && doneKey !== refreshKey;
+  const covered = !!cached && cached.from <= from;
+  const [state, setState] = useState<{ key: string; res: Res | null }>({ key: "", res: null });
   const key = `${storeId}|${from}|${to}|${reload}`;
 
+  // Guardado: atualizar em segundo plano se tiver mais de 24h (ou se pedido).
   useEffect(() => {
+    if (!isStale(cached) && reload === 0) return;
+    let alive = true;
+    const now = new Date();
+    const win = shopRefundsWindow(isoDate(now.getFullYear(), now.getMonth(), now.getDate()));
+    fetch("/api/shopify/refunds", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ store: storeId, ...win }) })
+      .then(async (r) => (await r.json()) as Res)
+      .then((res) => {
+        if (!alive || res.error) return;
+        const value: ShopRefundsCache = { fetchedAt: new Date().toISOString(), ...win, currency: res.currency, linked: res.linked, refunds: res.refunds ?? [] };
+        writeStoreFor(SHOP_REFUNDS_KEY, storeId, value);
+        setCache({ store: storeId, value });
+      })
+      .catch(() => {})
+      .finally(() => alive && setDoneKey(refreshKey));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storeId, reload]);
+
+  // Períodos mais antigos do que o guardado: lidos diretamente da Shopify.
+  useEffect(() => {
+    if (covered) return;
     let alive = true;
     fetch("/api/shopify/refunds", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ store: storeId, from, to }) })
       .then(async (r) => ({ ...(await r.json()) }) as Res)
       .catch(() => ({ refunds: [], currency: null, linked: true, error: "Não foi possível ler os reembolsos." }) as Res)
       .then((res) => alive && setState({ key, res }));
     return () => { alive = false; };
-  }, [key, storeId, from, to]);
+  }, [covered, key, storeId, from, to]);
+
+  // Nº de encomendas do período, da Profit Sheet.
+  const ordersInRange = useMemo(() => {
+    let n = 0;
+    let any = false;
+    for (let ym = from.slice(0, 7); ym <= to.slice(0, 7); ) {
+      const y = Number(ym.slice(0, 4));
+      const m = Number(ym.slice(5, 7)) - 1;
+      for (const d of readStoreFor<DayInput[]>(monthStorageKey(y, m), storeId, () => [])) if (d.date >= from && d.date <= to && d.orders != null) { n += d.orders; any = true; }
+      ym = m === 11 ? `${y + 1}-01` : `${y}-${String(m + 2).padStart(2, "0")}`;
+    }
+    return any ? n : null;
+  }, [storeId, from, to]);
 
   // Coleções de cada produto (pelo nome), como no Product Feed.
   const collectionsOf = useMemo(() => {
@@ -96,11 +141,20 @@ export function ShopRefunds({ from, to }: { from: string; to: string }) {
   }, [csRows]);
   const csOf = (order: string) => csByOrder.get(orderKey(order)) ?? null;
 
-  const res = state.key === key ? state.res : null;
+  const res: Res | null = covered && cached
+    ? { refunds: cached.refunds.filter((r) => r.date >= from && r.date <= to), currency: cached.currency, linked: cached.linked, orders: ordersInRange }
+    : state.key === key ? state.res : null;
   if (!res) return <div className="flex h-60 items-center justify-center rounded-xl border border-border bg-card text-sm text-muted-foreground"><RefreshCw className="mr-2 size-4 animate-spin" /> A ler os reembolsos da Shopify…</div>;
   if (res.error) return <Notice>{res.error}</Notice>;
   if (!res.linked) return <Notice>Esta loja ainda não está ligada à Shopify. Liga-a na Profit Sheet para veres os reembolsos.</Notice>;
 
+  const fetchedAt = covered && cached ? new Date(cached.fetchedAt) : null;
+  const refreshButton = (
+    <button onClick={() => setReload((n) => n + 1)} disabled={refreshing} title={fetchedAt ? `Atualizado a ${fetchedAt.toLocaleString("pt-PT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}; atualiza sozinho de 24 em 24 horas` : undefined} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-70">
+      <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
+      {refreshing ? "A atualizar…" : fetchedAt ? `Atualizado ${fetchedAt.toLocaleString("pt-PT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "Atualizar"}
+    </button>
+  );
   const list = res.refunds;
   const money = (n: number) => fmtCur(n, res.currency ?? "GBP");
   const total = list.reduce((a, r) => a + r.amount, 0);
@@ -141,7 +195,7 @@ export function ShopRefunds({ from, to }: { from: string; to: string }) {
 <section className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex items-center justify-between border-b border-border px-5 py-3">
         <span className="font-medium">{title} ({rows.length})</span>
-        <button onClick={() => setReload((n) => n + 1)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><RefreshCw className="size-4" /> Atualizar</button>
+        {refreshButton}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -264,7 +318,7 @@ export function ShopRefunds({ from, to }: { from: string; to: string }) {
           <span className="font-medium">Dias com reembolso ({byDay.length})</span>
           <div className="flex items-center gap-4">
             <span className="text-sm tabular-nums text-muted-foreground">{money(total)} · {list.length} reembolso{list.length === 1 ? "" : "s"}</span>
-            <button onClick={() => setReload((n) => n + 1)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><RefreshCw className="size-4" /> Atualizar</button>
+            {refreshButton}
           </div>
         </div>
         <div className="overflow-x-auto">
