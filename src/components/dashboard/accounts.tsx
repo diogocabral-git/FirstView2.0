@@ -79,9 +79,10 @@ export function Accounts({ today }: { today: string }) {
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">Desde {dayPt(since)} até hoje · {active === "all" ? "todas as lojas" : stores.find((s) => s.id === active)?.name ?? "esta loja"}</p>
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <Card label="Faturação desde sempre" value={fmtMoney(all.totals.netRev)} sub={`${fmtMoney(all.totals.gross)} bruto · ${all.totals.orders} encomendas`} />
-        <Card label="Lucro real desde sempre" value={fmtMoney(all.finalProfit)} tone={all.finalProfit >= 0 ? "good" : "bad"} sub={`${all.totals.netRev ? `margem ${(Math.round((all.finalProfit / all.totals.netRev) * 1000) / 10).toLocaleString("pt-PT")}% · ` : ""}lucro ${fmtMoney(all.totals.profit)} − ${fmtMoney(all.expenses)} despesas − ${fmtMoney(all.refunds)} reembolsos − ${fmtMoney(all.chargebacks)} chargebacks`} />
+        <Card label="Lucro real desde sempre" value={fmtMoney(all.finalProfit)} tone={all.finalProfit >= 0 ? "good" : "bad"} sub={`lucro ${fmtMoney(all.totals.profit)} − ${fmtMoney(all.expenses)} despesas − ${fmtMoney(all.refunds)} reembolsos − ${fmtMoney(all.chargebacks)} chargebacks`} />
+        <Card label="Margem real" value={all.totals.netRev ? `${(Math.round((all.finalProfit / all.totals.netRev) * 1000) / 10).toLocaleString("pt-PT")}%` : "—"} tone={all.finalProfit >= 0 ? "good" : "bad"} sub="lucro real ÷ faturação" />
         <Card label="Dinheiro em caixa (estimado)" value={fmtMoney(cash)} tone={cash >= 0 ? "good" : "bad"} sub={`${fmtMoney(invested)} de capital + lucro real + ${fmtMoney(refundsIn)} de fornecedores − ${fmtMoney(debtsPaid)} de dívidas pagas`} />
         <Card label="Posição depois de acertos" value={fmtMoney(future)} tone={future >= 0 ? "good" : "bad"} sub={`caixa + ${fmtMoney(refundsOpen)} a receber − ${fmtMoney(debtsOpen)} por pagar`} />
       </section>
