@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, FileSpreadsheet, Wallet, Rss,
-  Eye, Tag, Gauge, GraduationCap, Undo2, ClipboardCheck, CreditCard, ShieldAlert, ListTodo, Users, CalendarDays, CalendarRange, CalendarClock, PackageCheck,
+  Eye, Tag, Gauge, GraduationCap, Undo2, CreditCard, ListTodo, Users, CalendarDays, CalendarRange, CalendarClock, PackageCheck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -32,8 +32,6 @@ export const navigation: NavGroup[] = [
     items: [
       { label: "Reembolsos", href: "/refunds", icon: Undo2, description: "Pedidos de reembolso dos clientes e como foram resolvidos." },
       { label: "Chargebacks", href: "/chargebacks", icon: CreditCard, description: "Chargebacks recebidos, valores e prazos de resposta." },
-      { label: "Disputas e reclamações", href: "/disputes", icon: ShieldAlert, description: "Reclamações dos clientes e disputas de pagamento." },
-      { label: "Aprovações", href: "/approvals", icon: ClipboardCheck, description: "Pedidos de reembolso e disputas à espera da tua decisão (só o dono e os administradores veem)." },
     ],
   },
   {
