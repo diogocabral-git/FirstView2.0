@@ -502,13 +502,13 @@ function ProfitSheetInner({ shared }: { shared?: SharePayload }) {
                                 <span className="text-muted-foreground/40">—</span>
                               )}
                               {c.key === "cogs" && !!d.cogsMissing?.length && (
-                                <a
-                                  href={`/product-feed?${new URLSearchParams({ "sem-cogs": d.cogsMissing.join("|"), dia: d.date }).toString()}#loja`}
+                                <Link
+                                  href="/missing-cogs"
                                   className="mt-0.5 block text-[11px] font-normal leading-tight text-amber-400 hover:underline"
                                   title={`Sem custo no Product Feed:\n${d.cogsMissing.join("\n")}`}
                                 >
                                   {d.cogsMissing.length === 1 ? "1 COGS de produto em falta" : `${d.cogsMissing.length} COGS de produtos em falta`}
-                                </a>
+                                </Link>
                               )}
                             </td>
                           ))
