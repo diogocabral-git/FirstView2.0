@@ -344,7 +344,7 @@ export type CogsDay = { cogs: number; units: number; missingUnits: number; missi
 export type CogsResult = { byDay: Map<string, CogsDay>; missing: string[] };
 
 type OrdersPage = { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: {
-  name?: string; createdAt: string; test: boolean; cancelledAt: string | null;
+  name?: string; createdAt: string; test: boolean; cancelledAt: string | null; edited?: boolean;
   lineItems: { nodes: { title: string; quantity: number; currentQuantity?: number | null; product?: { handle: string } | null }[] };
 }[] } };
 
@@ -433,7 +433,7 @@ async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow
     const query = `query($q: String!, $after: String) {
       orders(first: 25, after: $after, query: $q, sortKey: CREATED_AT) {
         pageInfo { hasNextPage endCursor }
-        nodes { name createdAt test cancelledAt lineItems(first: 25) { nodes { title quantity currentQuantity ${withProduct ? "product { handle }" : ""} } } }
+        nodes { name createdAt test cancelledAt edited lineItems(first: 25) { nodes { title quantity currentQuantity ${withProduct ? "product { handle }" : ""} } } }
       } }`;
     let res: OrdersPage;
     try {
@@ -463,8 +463,9 @@ async function cogsFromOrders(gql: Gql, db: SupabaseClient, link: ShopifyLinkRow
       if (date < from || date > to) continue;
       const d = byDay.get(date) ?? { cogs: 0, units: 0, missingUnits: 0, missing: new Set<string>(), orders: new Map<string, Set<string>>() };
       for (const li of o.lineItems.nodes) {
-        // Quantidade atual: produtos tirados ou trocados por edição da encomenda não contam.
-        const qty = cancelled ? li.quantity : li.currentQuantity ?? li.quantity;
+        // Encomendas reembolsadas ou canceladas mantêm o COGS (quantidade original). Só nas editadas
+        // se usa a quantidade atual, para não contar produtos tirados ou trocados na edição.
+        const qty = o.edited && !cancelled ? li.currentQuantity ?? li.quantity : li.quantity;
         if (qty <= 0) continue;
         const handle = li.product?.handle ?? handleFor(li.title);
         const cost = unitCost(handle) ?? unitCost(handleFor(li.title));
