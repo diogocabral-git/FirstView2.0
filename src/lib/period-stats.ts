@@ -29,10 +29,11 @@ export type PeriodStats = {
   breakEven: number | null;
 };
 
-/** Despesas do intervalo: cada mês reparte o seu total pelos dias. */
-export function expensesBetween(from: string, to: string) {
+/** Despesas do intervalo por categoria: cada mês reparte o seu total pelos dias. */
+export function expensesByCategoryBetween(from: string, to: string) {
   const exps = getExpenses();
   const subs = getSubscriptions();
+  const byCategory: Record<string, number> = {};
   let total = 0;
   let cursor = from;
   while (cursor <= to) {
@@ -42,10 +43,17 @@ export function expensesBetween(from: string, to: string) {
     const monthEnd = isoDate(y, m, dim);
     const end = to < monthEnd ? to : monthEnd;
     const days = Number(end.slice(8, 10)) - Number(cursor.slice(8, 10)) + 1;
-    total += (monthExpenses(exps, subs, y, m).total * days) / dim;
+    const month = monthExpenses(exps, subs, y, m);
+    for (const [k, v] of Object.entries(month.byCategory)) byCategory[k] = (byCategory[k] ?? 0) + (v * days) / dim;
+    total += (month.total * days) / dim;
     cursor = addDays(end, 1);
   }
-  return total;
+  return { byCategory, total };
+}
+
+/** Despesas do intervalo: cada mês reparte o seu total pelos dias. */
+export function expensesBetween(from: string, to: string) {
+  return expensesByCategoryBetween(from, to).total;
 }
 
 /** Câmbio para euros: o do site de uma loja com essa moeda (Product Feed), senão um valor aproximado. */

@@ -5,11 +5,11 @@ import Link from "next/link";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { cn, formatCurrency } from "@/lib/utils";
 import { useActiveStoreName, useMounted, useStoreTick } from "@/lib/store";
-import { addDays, MONTHS_SHORT, todayInLisbon, WEEKDAYS_LONG, weekStart } from "@/lib/dates";
-import { getDays, getExpenses, getFeeSettings, getSubscriptions } from "@/lib/data";
-import { computeDay, isTracked, sumDays } from "@/lib/profit-sheet";
-import { expenseCategories, monthExpenses } from "@/lib/expenses";
-import { lastMonths, statsBetween } from "@/lib/period-stats";
+import { addDays, MONTHS_SHORT, todayInLisbon, WEEKDAYS_LONG } from "@/lib/dates";
+import { getDays, getFeeSettings } from "@/lib/data";
+import { computeDay, isTracked } from "@/lib/profit-sheet";
+import { expenseCategories } from "@/lib/expenses";
+import { expensesByCategoryBetween, lastMonths, refundsBetween, statsBetween } from "@/lib/period-stats";
 import { fmtMoney, fmtPct, fmtX } from "@/components/profit-sheet/format";
 import { Greeting } from "./greeting";
 import { Accounts } from "./accounts";
@@ -86,7 +86,6 @@ function Analytics({ today }: { today: string }) {
   const [range, setRange] = useState<Range>("month");
   const [custom, setCustom] = useState<Custom>(() => ({ from: `${today.slice(0, 7)}-01`, to: today }));
   const [metric, setMetric] = useState<"netRev" | "profit" | "cogs">("netRev");
-  const [refundWindow, setRefundWindow] = useState<30 | 90>(30);
 
   const data = useMemo(() => {
     void tick;
@@ -104,20 +103,23 @@ function Analytics({ today }: { today: string }) {
     }));
 
     const fees = getFeeSettings();
-    const last30 = sumDays(getDays(addDays(today, -30), addDays(today, -1)), fees);
-    const refundsWin = sumDays(getDays(addDays(today, -refundWindow), addDays(today, -1)), fees);
+    const end = r.to < today ? r.to : today;
 
-    // reembolsos por semana (últimas 8)
-    const monday = weekStart(today);
-    const weeklyRefunds = Array.from({ length: 8 }, (_, i) => {
-      const from = addDays(monday, -7 * (7 - i));
-      const t = sumDays(getDays(from, addDays(from, 6)), fees);
-      return { label: `${Number(from.slice(8, 10))}/${Number(from.slice(5, 7))}`, value: t.reversals };
-    });
+    // Reembolsos no intervalo: por dia (até 31 dias) ou por semana.
+    const span = daysBetween(r.from, end);
+    const refundBars: { label: string; value: number }[] = [];
+    if (span <= 31) {
+      for (let d = r.from; d <= end; d = addDays(d, 1)) refundBars.push({ label: `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`, value: refundsBetween(d, d) });
+    } else {
+      for (let d = r.from; d <= end; d = addDays(d, 7)) {
+        const e = addDays(d, 6) < end ? addDays(d, 6) : end;
+        refundBars.push({ label: `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`, value: refundsBetween(d, e) });
+      }
+    }
 
-    // desempenho por dia da semana (últimos 90 dias)
+    // desempenho por dia da semana (no intervalo)
     const byWeekday = Array.from({ length: 7 }, () => ({ profit: 0, rev: 0, n: 0 }));
-    for (const d of getDays(addDays(today, -90), addDays(today, -1))) {
+    for (const d of getDays(r.from, end)) {
       if (!isTracked(d)) continue;
       const res = computeDay(d, fees);
       const wd = new Date(`${d.date}T12:00:00Z`).getUTCDay();
@@ -132,12 +134,10 @@ function Analytics({ today }: { today: string }) {
       rev: byWeekday[wd].n ? byWeekday[wd].rev / byWeekday[wd].n : 0,
     }));
 
-    const y = Number(today.slice(0, 4));
-    const m = Number(today.slice(5, 7)) - 1;
-    const exp = monthExpenses(getExpenses(), getSubscriptions(), y, m);
+    const exp = expensesByCategoryBetween(r.from, end);
 
-    return { r, cur, prev, months, last30, refundsWin, weeklyRefunds, weekdays, exp };
-  }, [tick, range, custom, today, refundWindow]);
+    return { r, cur, prev, months, refundBars, perDay: span <= 31, weekdays, exp };
+  }, [tick, range, custom, today]);
 
   const { cur, prev, months } = data;
   const hasPrev = prev.totals.days > 0;
@@ -152,19 +152,18 @@ function Analytics({ today }: { today: string }) {
   const avg = withData.length ? withData.reduce((a, b) => a + b[metric], 0) / withData.length : 0;
   const ytd = months.filter((mm) => mm.key.startsWith(today.slice(0, 4))).reduce((a, b) => a + b[metric], 0);
   const thisMonth = months[months.length - 1];
-  const lastMonth = months[months.length - 2];
   const metricLabel = { netRev: "Receita líquida", profit: "Lucro", cogs: "COGS" }[metric];
 
-  const l30 = data.last30;
+  const l30 = cur.totals;
   const costRows = [
     { label: "Produto (COGS)", value: l30.cogs },
     { label: "Anúncios", value: l30.adSpend },
     { label: "Taxas", value: l30.metaAgency + l30.googleAgency + l30.txFee - l30.cashback },
-    { label: "Reembolsos", value: l30.reversals },
+    { label: "Reembolsos", value: cur.refunds },
   ];
   const costTotal = costRows.reduce((a, b) => a + b.value, 0);
-  const rw = data.refundsWin;
-  const refundRate = rw.gross ? (rw.reversals / rw.gross) * 100 : null;
+  const refundRate = cur.totals.gross ? (cur.refunds / cur.totals.gross) * 100 : null;
+  const periodText = range === "custom" ? customLabel(custom) : { month: "este mês", "7": "últimos 7 dias", "30": "últimos 30 dias", "90": "últimos 90 dias" }[range as string] ?? "no período";
 
   const bestWd = data.weekdays.reduce((a, b) => (b.profit > a.profit ? b : a));
   const worstWd = data.weekdays.reduce((a, b) => (b.profit < a.profit ? b : a));
@@ -203,15 +202,15 @@ function Analytics({ today }: { today: string }) {
         <Card>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-sm text-muted-foreground">{metricLabel} · 12 meses</p>
-              <p className="mt-1 text-3xl font-semibold tabular-nums">{fmtMoney(thisMonth[metric])}</p>
-              {lastMonth && (() => {
-                  const d = pct(thisMonth[metric], lastMonth[metric]);
+              <p className="text-sm text-muted-foreground">{metricLabel} · {periodText}</p>
+              <p className="mt-1 text-3xl font-semibold tabular-nums">{fmtMoney(cur.totals[metric])}</p>
+              {hasPrev && (() => {
+                  const d = pct(cur.totals[metric], prev.totals[metric]);
                   // Nos COGS, subir é mau; na receita e no lucro, subir é bom.
                   const good = d === null ? null : metric === "cogs" ? d <= 0 : d >= 0;
                   return d === null ? null : (
                     <p className="text-sm text-muted-foreground">
-                      <span className={good ? "text-emerald-400" : "text-red-400"}>{d > 0 ? "+" : ""}{d.toFixed(1).replace(".", ",")}%</span> {thisMonth.label} vs mês anterior (até agora)
+                      <span className={good ? "text-emerald-400" : "text-red-400"}>{d > 0 ? "+" : ""}{d.toFixed(1).replace(".", ",")}%</span> {data.r.label}
                     </p>
                   );
                 })()}
@@ -248,7 +247,7 @@ function Analytics({ today }: { today: string }) {
         <Card>
           <div className="flex items-center justify-between">
             <h3 className="font-semibold">Estrutura de custos</h3>
-            <span className="text-xs text-muted-foreground">últimos 30 dias</span>
+            <span className="text-xs text-muted-foreground">{periodText}</span>
           </div>
           <p className="mt-3 text-3xl font-semibold tabular-nums">{fmtMoney(costTotal)}</p>
           <p className="text-sm text-muted-foreground">
@@ -279,21 +278,15 @@ function Analytics({ today }: { today: string }) {
         <Card>
           <div className="flex items-center justify-between">
             <h3 className="font-semibold">Reembolsos</h3>
-            <div className="flex rounded-md border border-border p-0.5 text-xs">
-              {([30, 90] as const).map((w) => (
-                <button key={w} onClick={() => setRefundWindow(w)} className={cn("rounded px-2 py-0.5", refundWindow === w ? "bg-muted font-medium" : "text-muted-foreground")}>
-                  {w} dias
-                </button>
-              ))}
-            </div>
+            <span className="text-xs text-muted-foreground">{periodText}</span>
           </div>
           <p className={cn("mt-3 text-3xl font-semibold tabular-nums", refundRate !== null && TONE_TEXT[toneOf(-refundRate, -5, -10)])}>{fmtPct(refundRate)}</p>
-          <p className="text-sm text-muted-foreground">da receita bruta foi reembolsada · {fmtMoney(rw.reversals)}</p>
-          <p className="mt-4 text-xs text-muted-foreground">Valor reembolsado por semana</p>
+          <p className="text-sm text-muted-foreground">da receita bruta foi reembolsada · {fmtMoney(cur.refunds)}</p>
+          <p className="mt-4 text-xs text-muted-foreground">Valor reembolsado por {data.perDay ? "dia" : "semana"}</p>
           <div className="mt-1 h-36">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.weeklyRefunds} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
-                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} />
+              <BarChart data={data.refundBars} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} interval="preserveStartEnd" minTickGap={8} />
                 <Tooltip cursor={{ fill: "var(--muted)" }} contentStyle={tooltipStyle} formatter={(v) => [fmtMoney(Number(v)), "Reembolsos"]} />
                 <Bar dataKey="value" fill="#f87171" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
               </BarChart>
@@ -307,13 +300,13 @@ function Analytics({ today }: { today: string }) {
             <Link href="/expenses" className="text-xs text-primary hover:underline">Ver despesas</Link>
           </div>
           <p className="mt-3 text-3xl font-semibold tabular-nums">{fmtMoney(data.exp.total)}</p>
-          <p className="text-sm text-muted-foreground">este mês · todas as lojas</p>
+          <p className="text-sm text-muted-foreground">{periodText} · todas as lojas</p>
           <div className="mt-2 flex items-center gap-4">
             <div className="size-32 shrink-0">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={expenseCategories.map((c) => ({ name: c.label, value: data.exp.byCategory[c.key] }))}
+                    data={expenseCategories.map((c) => ({ name: c.label, value: data.exp.byCategory[c.key] ?? 0 }))}
                     dataKey="value"
                     innerRadius={38}
                     outerRadius={60}
@@ -331,7 +324,7 @@ function Analytics({ today }: { today: string }) {
               {expenseCategories.map((c, i) => (
                 <li key={c.key} className="flex items-center justify-between">
                   <span className="flex items-center gap-2"><span className="size-2.5 rounded-sm" style={{ background: CATEGORY_COLORS[i] }} />{c.label}</span>
-                  <span className="tabular-nums">{fmtMoney(data.exp.byCategory[c.key])}</span>
+                  <span className="tabular-nums">{fmtMoney(data.exp.byCategory[c.key] ?? 0)}</span>
                 </li>
               ))}
             </ul>
@@ -341,7 +334,7 @@ function Analytics({ today }: { today: string }) {
         <Card>
           <div className="flex items-center justify-between">
             <h3 className="font-semibold">Por dia da semana</h3>
-            <span className="text-xs text-muted-foreground">lucro médio · 90 dias</span>
+            <span className="text-xs text-muted-foreground">lucro médio · {periodText}</span>
           </div>
           {hasWeekdayData ? (
             <p className="mt-3 text-sm">
