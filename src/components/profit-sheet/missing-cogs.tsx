@@ -2,19 +2,19 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { activeStoreId, readStoreFor, useMounted, useStoreTick, writeStoreFor } from "@/lib/store";
 import { dayShort } from "@/lib/dates";
 import { useStores } from "@/components/cases/store-overview";
-import { COGS_KEY, matcher, storeItems } from "@/lib/cost-sheets";
+import { COGS_KEY, SITE_KEY, matcher, storeItems } from "@/lib/cost-sheets";
 import { parseNumber } from "@/components/profit-sheet/format";
 import type { DayInput } from "@/lib/profit-sheet";
 
 // Produtos vendidos sem COGS: junta os avisos "COGS em falta" de todos os dias da Profit Sheet
 // e mostra cada produto uma vez, com os dias em que foi vendido. O custo pode ser posto aqui mesmo.
 
-type Item = { store: string; storeName: string; title: string; days: string[]; key: string | null; cost?: number };
+type Item = { store: string; storeName: string; title: string; days: string[]; key: string | null; cost?: number; image?: string };
 
 /** Meses gravados da Profit Sheet de uma loja (procura as chaves no browser). */
 function monthsOf(storeId: string) {
@@ -55,9 +55,14 @@ function Inner() {
       const { items: storeProducts, products } = storeItems(id);
       const find = matcher(storeProducts, products);
       const cogs = readStoreFor<Record<string, number>>(COGS_KEY, id, () => ({}));
+      // Fotos: do site (Product Feed) e, se não houver, do feed importado.
+      const images = new Map<string, string>();
+      for (const p of products) if (p.imageLink) images.set(p.itemGroupId || p.id, p.imageLink);
+      const site = readStoreFor<{ data?: { products?: { handle: string; image?: string }[] } | null }>(SITE_KEY, id, () => ({}));
+      for (const p of site.data?.products ?? []) if (p.image) images.set(p.handle, p.image);
       for (const [title, days] of byTitle) {
         const key = find(title);
-        out.push({ store: id, storeName: stores.find((s) => s.id === id)?.name ?? "Loja", title, days: [...days].sort().reverse(), key, cost: key && cogs[key] ? cogs[key] : undefined });
+        out.push({ store: id, storeName: stores.find((s) => s.id === id)?.name ?? "Loja", title, days: [...days].sort().reverse(), key, cost: key && cogs[key] ? cogs[key] : undefined, image: key ? images.get(key) : undefined });
       }
     }
     return out.sort((a, b) => b.days[0].localeCompare(a.days[0]) || b.days.length - a.days.length);
@@ -84,8 +89,18 @@ function Inner() {
     return (
       <tr key={id} className="border-b border-border align-top last:border-0">
         <td className="px-4 py-3">
-          <p className="font-medium">{i.title}</p>
-          {!i.key && <p className="text-xs text-amber-400">Não está no Product Feed: sincroniza o site no Product Feed ou adiciona-o numa sheet de custos.</p>}
+          <div className="flex items-center gap-3">
+            {i.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={i.image} alt="" loading="lazy" className="size-12 shrink-0 rounded-md border border-border object-cover" />
+            ) : (
+              <span className="flex size-12 shrink-0 items-center justify-center rounded-md border border-border bg-muted"><ImageOff className="size-4 text-muted-foreground" /></span>
+            )}
+            <div className="min-w-0">
+              <p className="font-medium">{i.title}</p>
+              {!i.key && <p className="text-xs text-amber-400">Não está no Product Feed: sincroniza o site no Product Feed ou adiciona-o numa sheet de custos.</p>}
+            </div>
+          </div>
         </td>
         {showStore && <td className="whitespace-nowrap px-4 py-3">{i.storeName}</td>}
         <td className="whitespace-nowrap px-4 py-3">{dayShort(i.days[0])}</td>
