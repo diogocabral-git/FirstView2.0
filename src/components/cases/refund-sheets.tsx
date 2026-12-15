@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { cn } from "@/lib/utils";
+import { Card, HBars, Stat, group, reasonOf } from "@/components/cases/shop-refunds";
 import { FileSpreadsheet, Link2, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { fetchSheetTabs, readXlsxTabs } from "@/lib/cost-sheets";
 import type { Tab } from "@/lib/cost-sheets-core";
-import { REFUND_SHEETS_KEY, SHEET_REFUNDS_KEY, mergeRows, readRefundTabs, reasonFromNotes, type RefundSheet, type SheetRefund } from "@/lib/refund-sheets";
-import { fmtCur } from "@/components/cases/case-tracker";
+import { REFUND_SHEETS_KEY, SHEET_REFUNDS_KEY, mergeRows, readRefundTabs, type RefundSheet, type SheetRefund } from "@/lib/refund-sheets";
+import { fmtCur, fmtPercent } from "@/components/cases/case-tracker";
 import { dayShort } from "@/lib/dates";
 import { askConfirm } from "@/components/ui/dialog";
 
@@ -123,27 +126,108 @@ export function RefundSheets({ from, to }: { from: string; to: string }) {
     setSheets((prev) => prev.filter((p) => p.id !== s.id));
   }
 
-  const shown = useMemo(() => saved.filter((r) => r.date >= from && r.date <= to), [saved, from, to]);
-  const cur = shown.find((r) => r.currency)?.currency ?? "GBP";
+  const list = useMemo(() => saved.filter((r) => r.date >= from && r.date <= to), [saved, from, to]);
+  const cur = list.find((r) => r.currency)?.currency ?? saved.find((r) => r.currency)?.currency ?? "GBP";
   const money = (n: number) => fmtCur(n, cur);
-  const totalRefunded = shown.reduce((a, r) => a + (r.refunded ?? 0), 0);
-  const totalValue = shown.reduce((a, r) => a + r.orderValue, 0);
-  const full = shown.filter((r) => (r.pct ?? 0) >= 100).length;
-  const reasons = useMemo(() => {
-    const m = new Map<string, { count: number; amount: number }>();
-    for (const r of shown) {
-      const k = reasonFromNotes(r.notes);
-      const e = m.get(k) ?? { count: 0, amount: 0 };
-      e.count++;
-      e.amount += r.refunded ?? 0;
-      m.set(k, e);
-    }
-    return [...m.entries()].sort((a, b) => b[1].amount - a[1].amount);
-  }, [shown]);
+  const amt = (r: SheetRefund) => r.refunded ?? 0;
+  const pctOf = (r: SheetRefund) => r.pct ?? (r.orderValue > 0 ? (amt(r) / r.orderValue) * 100 : 100);
+  const total = list.reduce((a, r) => a + amt(r), 0);
+  const orderValue = list.reduce((a, r) => a + r.orderValue, 0);
+  const orders = new Set(list.map((r) => r.order)).size;
+  const full = list.filter((r) => pctOf(r) >= 100);
+  const partial = list.filter((r) => pctOf(r) < 100);
+  const avgPartial = partial.length ? partial.reduce((a, r) => a + pctOf(r), 0) / partial.length : 0;
+
+  const days: { key: string; label: string; value: number; count: number }[] = [];
+  for (let d = new Date(`${from}T12:00:00Z`); d.toISOString().slice(0, 10) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
+    const k = d.toISOString().slice(0, 10);
+    const items = list.filter((r) => r.date === k);
+    days.push({ key: k, label: String(Number(k.slice(8))), value: Math.round(items.reduce((a, r) => a + amt(r), 0) * 100) / 100, count: items.length });
+  }
+  const byReason = group(list.map((r) => ({ label: sheetReason(r.notes), value: amt(r), key: r.key })));
+  const byType = group(list.map((r) => ({ label: pctOf(r) >= 100 ? "Total" : "Parcial", value: amt(r), key: r.key })));
+  const byPct = group(list.map((r) => {
+    const p = pctOf(r);
+    return { label: p >= 100 ? "100%" : p > 50 ? "51–99%" : p > 30 ? "31–50%" : p > 15 ? "16–30%" : "Até 15%", value: amt(r), key: r.key };
+  }));
 
   return (
-    <div className="space-y-4">
-    <section className="rounded-xl border border-border bg-card p-4">
+    <div className="space-y-6">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Total reembolsado" value={money(total)} sub={orderValue ? `${fmtPercent(Math.round((total / orderValue) * 1000) / 10)} do valor dessas encomendas` : "sem reembolsos"} />
+        <Stat label="Reembolsos" value={String(list.length)} sub={`em ${orders} encomenda${orders === 1 ? "" : "s"}`} />
+        <Stat label="Reembolso médio" value={list.length ? money(total / list.length) : "—"} sub={partial.length ? `parciais: ${fmtPercent(Math.round(avgPartial * 10) / 10)} da encomenda, em média` : "por reembolso"} />
+        <Stat label="Totais vs parciais" value={`${full.length} · ${partial.length}`} sub={`${money(full.reduce((a, r) => a + amt(r), 0))} em totais · ${money(partial.reduce((a, r) => a + amt(r), 0))} em parciais`} />
+      </section>
+
+      <section className="grid gap-4 xl:grid-cols-3">
+        <Card title="Reembolsado por dia" className="xl:col-span-2">
+          {list.length ? (
+            <div className="h-56">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={days} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
+                  <CartesianGrid vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={axisTick} interval="preserveStartEnd" minTickGap={8} />
+                  <YAxis tickLine={false} axisLine={false} width={56} tick={axisTick} tickFormatter={(v: number) => money(v)} />
+                  <Tooltip
+                    cursor={{ fill: "var(--muted)" }}
+                    contentStyle={tooltipStyle}
+                    labelFormatter={(_, p) => (p?.[0]?.payload ? dayShort(p[0].payload.key) : "")}
+                    formatter={(v, _n, p) => [`${money(Number(v))} · ${p.payload.count} reembolso${p.payload.count === 1 ? "" : "s"}`, "Reembolsado"]}
+                  />
+                  <Bar dataKey="value" fill="var(--primary)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : <Empty saved={saved.length > 0} />}
+        </Card>
+
+        <Card title="Por motivo">
+          {byReason.length ? <HBars data={byReason} money={money} /> : <Empty saved={saved.length > 0} />}
+          {byReason.length > 0 && <p className="mt-3 text-xs text-muted-foreground">Lido das notas da sheet de CS.</p>}
+        </Card>
+
+        <Card title="Por % de reembolso" className="xl:col-span-2">
+          {byPct.length ? <HBars data={byPct} money={money} /> : <Empty saved={saved.length > 0} />}
+        </Card>
+
+        <Card title="Total vs parcial">
+          {byType.length ? <HBars data={byType} money={money} /> : <Empty saved={saved.length > 0} />}
+        </Card>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex items-center justify-between border-b border-border px-5 py-3">
+          <span className="font-medium">Reembolsos ({list.length})</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground">
+              <tr className="border-b border-border">
+                {["Dia", "Encomenda", "Motivo", "Nota", "Valor da encomenda", "Reembolsado", "%"].map((h, i) => (
+                  <th key={h} className={cn("whitespace-nowrap px-4 py-3 font-medium", i >= 4 && "text-right")}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((r) => (
+                <tr key={r.key} className="border-b border-border align-top last:border-0">
+                  <td className="whitespace-nowrap px-4 py-3">{dayShort(r.date)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 font-medium">{r.order}</td>
+                  <td className="whitespace-nowrap px-4 py-3">{sheetReason(r.notes)}</td>
+                  <td className="max-w-md px-4 py-3 text-muted-foreground">{r.notes || "—"}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{fmtCur(r.orderValue, r.currency ?? cur)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{r.refunded === null ? "—" : fmtCur(r.refunded, r.currency ?? cur)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{fmtPercent(Math.round(pctOf(r) * 10) / 10)}</td>
+                </tr>
+              ))}
+              {!list.length && <tr><td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">{saved.length ? "Não houve reembolsos neste período." : "Adiciona uma sheet em baixo para guardar os reembolsos."}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    <section className="rounded-xl border border-border bg-card p-5">
       <div className="flex items-start gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted"><FileSpreadsheet className="size-4 text-muted-foreground" /></span>
         <div className="min-w-0">
@@ -197,66 +281,19 @@ export function RefundSheets({ from, to }: { from: string; to: string }) {
       {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
       {done && <p className="mt-2 text-sm text-emerald-400">{done}</p>}
     </section>
-
-    <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <Stat label="Reembolsos no período" value={String(shown.length)} sub={`${full} totais · ${shown.length - full} parciais`} />
-      <Stat label="Valor reembolsado" value={money(totalRefunded)} sub={`de ${money(totalValue)} em encomendas`} />
-      <Stat label="% médio reembolsado" value={totalValue ? `${((totalRefunded / totalValue) * 100).toLocaleString("pt-PT", { maximumFractionDigits: 1 })}%` : "—"} sub="reembolsado ÷ valor das encomendas" />
-      <Stat label="Motivo principal" value={reasons[0]?.[0] ?? "—"} sub={reasons[0] ? `${reasons[0][1].count} · ${money(reasons[0][1].amount)}` : "sem reembolsos no período"} />
-    </section>
-
-    <section className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full min-w-[900px] text-sm">
-        <thead className="text-muted-foreground">
-          <tr className="border-b border-border">
-            <th className="px-4 py-2.5 text-left font-medium">Data</th>
-            <th className="px-3 py-2.5 text-left font-medium">Encomenda</th>
-            <th className="px-3 py-2.5 text-right font-medium">Valor da encomenda</th>
-            <th className="px-3 py-2.5 text-right font-medium">% reembolso</th>
-            <th className="px-3 py-2.5 text-right font-medium">Reembolsado</th>
-            <th className="px-3 py-2.5 text-left font-medium" title="Deduzido das notas">Motivo</th>
-            <th className="px-4 py-2.5 text-left font-medium">Notas</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.length === 0 && (
-            <tr><td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">{saved.length ? "Sem reembolsos da sheet neste período." : "Adiciona uma sheet para guardar os reembolsos."}</td></tr>
-          )}
-          {shown.map((r) => (
-            <tr key={r.key} className="border-b border-border align-top last:border-0">
-              <td className="whitespace-nowrap px-4 py-2.5 tabular-nums">{dayShort(r.date)}</td>
-              <td className="whitespace-nowrap px-3 py-2.5 font-medium">{r.order}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums">{fmtCur(r.orderValue, r.currency ?? cur)}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums">{r.pct === null ? "—" : `${r.pct.toLocaleString("pt-PT", { maximumFractionDigits: 1 })}%`}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums">{r.refunded === null ? "—" : fmtCur(r.refunded, r.currency ?? cur)}</td>
-              <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{reasonFromNotes(r.notes)}</td>
-              <td className="max-w-md px-4 py-2.5 text-muted-foreground">{r.notes}</td>
-            </tr>
-          ))}
-        </tbody>
-        {shown.length > 0 && (
-          <tfoot>
-            <tr className="border-t border-border font-medium">
-              <td className="px-4 py-2.5" colSpan={2}>Total · {shown.length}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums">{money(totalValue)}</td>
-              <td />
-              <td className="px-3 py-2.5 text-right tabular-nums">{money(totalRefunded)}</td>
-              <td colSpan={2} />
-            </tr>
-          </tfoot>
-        )}
-      </table>
-    </section>
     </div>
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{sub}</p>
-    </div>
-  );
+const tooltipStyle = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" };
+const axisTick = { fill: "var(--muted-foreground)", fontSize: 12 };
+const Empty = ({ saved }: { saved: boolean }) => <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">{saved ? "Sem reembolsos neste período." : "Ainda não há sheets ligadas."}</div>;
+
+/** Motivo pelas notas da sheet, com as mesmas categorias do separador da Shopify. */
+function sheetReason(notes: string) {
+  const n = notes.toLowerCase();
+  if (/bank|banco/.test(n)) return "Alerta de chargeback";
+  const r = reasonOf(notes);
+  if (r === "Outro" && /advent|calend|shipment/.test(n)) return "Tempo de entrega";
+  return r;
 }
