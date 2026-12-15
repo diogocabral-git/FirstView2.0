@@ -12,7 +12,6 @@ import { expenseCategories, monthExpenses } from "@/lib/expenses";
 import { lastMonths, statsBetween } from "@/lib/period-stats";
 import { fmtMoney, fmtPct, fmtX } from "@/components/profit-sheet/format";
 import { Greeting } from "./greeting";
-import { CommandCenter } from "./command-center";
 import { Accounts } from "./accounts";
 
 import { RangePicker, customLabel, type Custom, type Range } from "@/components/ui/range-picker";
@@ -29,10 +28,10 @@ export function Dashboard() {
 
 function DashboardInner() {
   const [today] = useState(todayInLisbon);
-  type Tab = "dashboard" | "command" | "accounts";
+  type Tab = "dashboard" | "accounts";
   const [tab, setTabState] = useState<Tab>(() => {
     const t = new URLSearchParams(location.search).get("tab");
-    return t === "command" || t === "accounts" ? t : "dashboard";
+    return t === "accounts" ? t : "dashboard";
   });
   const setTab = (t: Tab) => {
     setTabState(t);
@@ -47,7 +46,6 @@ function DashboardInner() {
       <div className="flex w-fit rounded-lg border border-border bg-card p-0.5 text-sm">
         {([
           ["dashboard", "Dashboard"],
-          ["command", "Command Center"],
           ["accounts", "Gestão de Contas"],
         ] as const).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} className={cn("rounded-md px-4 py-1.5", tab === key ? "bg-muted font-medium" : "text-muted-foreground")}>
@@ -55,7 +53,7 @@ function DashboardInner() {
           </button>
         ))}
       </div>
-      {tab === "dashboard" ? <Analytics today={today} /> : tab === "command" ? <CommandCenter today={today} /> : <Accounts today={today} />}
+      {tab === "dashboard" ? <Analytics today={today} /> : <Accounts today={today} />}
     </div>
   );
 }
