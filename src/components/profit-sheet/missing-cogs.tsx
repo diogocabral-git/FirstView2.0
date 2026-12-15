@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ImageOff } from "lucide-react";
+import { ArrowLeft, ImageOff, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { activeStoreId, readStoreFor, useMounted, useStoreTick, writeStoreFor } from "@/lib/store";
 import { dayShort } from "@/lib/dates";
@@ -40,6 +40,13 @@ function Inner() {
   const active = activeStoreId();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [showDone, setShowDone] = useState(false);
+  const [zoom, setZoom] = useState<{ src: string; title: string } | null>(null);
+  useEffect(() => {
+    if (!zoom) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setZoom(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoom]);
 
   const items = useMemo(() => {
     const ids = active === "all" ? stores.map((s) => s.id) : [active];
@@ -91,8 +98,10 @@ function Inner() {
         <td className="px-4 py-3">
           <div className="flex items-center gap-3">
             {i.image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={i.image} alt="" loading="lazy" className="size-12 shrink-0 rounded-md border border-border object-cover" />
+              <button type="button" onClick={() => setZoom({ src: i.image!, title: i.title })} aria-label="Ampliar foto" className="shrink-0 cursor-zoom-in">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={i.image} alt="" loading="lazy" className="size-12 rounded-md border border-border object-cover transition hover:opacity-80" />
+              </button>
             ) : (
               <span className="flex size-12 shrink-0 items-center justify-center rounded-md border border-border bg-muted"><ImageOff className="size-4 text-muted-foreground" /></span>
             )}
@@ -179,6 +188,19 @@ function Inner() {
             Estes já têm custo no Product Feed. Para entrarem no lucro desses dias, carrega em Shopify → &quot;Sincronizar tudo&quot; na Profit Sheet.
           </p>
         </section>
+      )}
+
+      {zoom && (
+        <div role="dialog" aria-modal="true" aria-label={zoom.title} onClick={() => setZoom(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-sm">
+          <div onClick={(e) => e.stopPropagation()} className="relative max-h-full max-w-3xl">
+            <button onClick={() => setZoom(null)} aria-label="Fechar" className="absolute -right-3 -top-3 rounded-full border border-border bg-card p-1.5 text-muted-foreground hover:text-foreground">
+              <X className="size-4" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={zoom.src} alt={zoom.title} className="max-h-[80vh] w-auto rounded-xl border border-border bg-card object-contain" />
+            <p className="mt-3 text-center text-sm text-white">{zoom.title}</p>
+          </div>
+        </div>
       )}
     </div>
   );
