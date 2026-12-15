@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, FileSpreadsheet, Globe, ImageOff, Layers, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronLeft, FileSpreadsheet, Globe, ImageOff, Layers, Loader2, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { activeStoreId, useStore } from "@/lib/store";
 import type { FeedProduct } from "@/lib/product-feed";
 import type { SyncResult } from "@/app/api/shopify/collections/route";
+import { askConfirm } from "@/components/ui/dialog";
 import { fmtMoney, parseNumber } from "@/components/profit-sheet/format";
 import { CostSheets, SHEETS_KEY, type CostSheet } from "./cost-sheets";
 import { shareByTitle, sameTitleKeys } from "@/lib/cost-sheets-core";
@@ -17,7 +18,7 @@ export type Collection = { id: string; name: string; productIds: string[] };
 export const COLLECTIONS_KEY = "fv.v2.feed.collections";
 export const COGS_KEY = "fv.v2.feed.cogs";
 export const SITE_KEY = "fv.v2.feed.site";
-const REFRESH_DAYS = 4;
+const REFRESH_DAYS = 1;
 export type SiteSync = { url: string; syncedAt: string | null; data: SyncResult | null };
 export const noSite = (): SiteSync => ({ url: "", syncedAt: null, data: null });
 export const COSTS_KEY = "fv.v2.feed.costs";
@@ -33,7 +34,7 @@ export const noVat = (): Vat => ({ price: 0, costs: 0 });
 const VAT_RATES = [0, 25, 24, 23, 21, 20, 19, 10, 9, 7, 6];
 
 /** Um produto da loja (as variantes da Shopify juntas pelo handle). */
-export type Item = { key: string; title: string; image: string; price: number | null; variants: number };
+export type Item = { key: string; title: string; image: string; price: number | null; variants: number; missingSince?: string; draft?: boolean };
 
 export function groupProducts(products: FeedProduct[]): Item[] {
   const map = new Map<string, Item>();
@@ -82,6 +83,30 @@ export function breakevenRoas(price: number | null, cogs: number | undefined, _e
 const berTone = (v: number) => (v < 1.5 ? "text-emerald-400" : v <= 1.7 ? "text-amber-400" : v <= 2 ? "text-orange-400" : "text-red-400");
 
 const fmtBer = (v: number) => v.toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * Junta a leitura nova do site à anterior: um produto que desapareceu do site não sai da Product Feed.
+ * Fica marcado (missingSince) e continua nas coleções onde estava, até ser apagado à mão.
+ */
+export function keepMissing(prev: SyncResult | null, next: SyncResult, today: string): SyncResult {
+  if (!prev) return next;
+  const now = new Set(next.products.map((p) => p.handle));
+  const gone = prev.products.filter((p) => !now.has(p.handle)).map((p) => ({ ...p, missingSince: p.missingSince ?? today }));
+  const goneSet = new Set(gone.map((p) => p.handle));
+  const prevCols = new Map(prev.collections.map((c) => [c.handle, c]));
+  const collections = next.collections.map((c) => {
+    const old = prevCols.get(c.handle);
+    const kept = (old?.products ?? []).filter((h) => goneSet.has(h) && !c.products.includes(h));
+    return kept.length ? { ...c, products: [...c.products, ...kept] } : c;
+  });
+  // Coleções que sumiram do site mas ainda têm produtos guardados.
+  for (const old of prev.collections) {
+    if (next.collections.some((c) => c.handle === old.handle)) continue;
+    const kept = old.products.filter((h) => goneSet.has(h));
+    if (kept.length) collections.push({ ...old, products: kept });
+  }
+  return { ...next, products: [...next.products.map((p) => { const c = { ...p }; delete c.missingSince; delete c.draft; return c; }), ...gone], collections };
+}
 
 export function Collections({ products, onImport }: { products: FeedProduct[]; onImport: () => void }) {
   const [collections, setCollections] = useStore<Collection[]>(COLLECTIONS_KEY, noCollections);
@@ -139,7 +164,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
       const res = await fetch(`/api/shopify/collections?store=${encodeURIComponent(url)}${cur}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Não foi possível ler a loja.");
-      setSite({ url, syncedAt: new Date().toISOString(), data: body as SyncResult });
+      setSite((prev) => ({ url, syncedAt: new Date().toISOString(), data: keepMissing(prev.url === url ? prev.data : null, body as SyncResult, new Date().toISOString().slice(0, 10)) }));
       setEditingLink(false);
     } catch (e) {
       setSyncError(e instanceof Error ? e.message : "Não foi possível ler a loja.");
@@ -148,13 +173,13 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
     }
   }
 
-  // Atualiza sozinho quando passaram 4 dias desde a última leitura.
+  // Atualiza sozinho uma vez por dia.
   const autoTried = useRef(false);
   useEffect(() => {
     if (autoTried.current || !site.url || !shopInfo) return;
     autoTried.current = true;
     const age = site.syncedAt ? Date.now() - Date.parse(site.syncedAt) : Infinity;
-    // Lê outra vez se passaram 4 dias ou se os preços ainda não estão em euros.
+    // Lê outra vez se passou um dia ou se os preços ainda não estão em euros.
     if (age > REFRESH_DAYS * 864e5 || !site.data?.currency) void Promise.resolve().then(() => sync(site.url));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [site.url, shopInfo]);
@@ -163,7 +188,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   const csvItems = groupProducts(products);
   const merged = new Map(csvItems.map((i) => [i.key, i]));
   for (const p of site.data?.products ?? []) {
-    merged.set(p.handle, { key: p.handle, title: p.title, image: p.image, price: p.price, variants: p.variants });
+    merged.set(p.handle, { key: p.handle, title: p.title, image: p.image, price: p.price, variants: p.variants, missingSince: p.missingSince, draft: p.draft });
   }
   const items = [...merged.values()].sort((a, b) => a.title.localeCompare(b.title, "pt"));
   // Produtos com o mesmo nome partilham o Custo do COG.
@@ -325,7 +350,10 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
                           <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted"><ImageOff className="size-4 text-muted-foreground" /></span>
                         )}
                         <div className="min-w-0">
-                          <p className="line-clamp-2">{i.title || <span className="text-muted-foreground">Sem nome</span>}</p>
+                          <p className="line-clamp-2">
+                            {i.title || <span className="text-muted-foreground">Sem nome</span>}
+                            {i.missingSince && <span className={cn("ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium", i.draft ? "bg-muted text-muted-foreground" : "bg-amber-500/15 text-amber-300")}>{i.draft ? "Rascunho" : "Fora do site"}</span>}
+                          </p>
                           {i.variants > 1 && <p className="text-xs text-muted-foreground">{i.variants} variantes</p>}
                         </div>
                       </div>
@@ -370,6 +398,17 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
   }
 
   const allMissing = missing(items);
+  const goneFromSite = items.filter((i) => i.missingSince && !i.draft);
+  const markDraft = (keys: string[]) =>
+    setSite((prev) => (prev.data ? { ...prev, data: { ...prev.data, products: prev.data.products.map((p) => (keys.includes(p.handle) ? { ...p, draft: true } : p)) } } : prev));
+  const removeProducts = async (keys: string[]) => {
+    if (!(await askConfirm({ tone: "danger", title: keys.length === 1 ? "Apagar este produto da Product Feed?" : `Apagar ${keys.length} produtos da Product Feed?`, body: "Confirma primeiro na Shopify que não estão só em rascunho. O Custo do COG guardado não se apaga.", confirmLabel: "Apagar" }))) return;
+    setSite((prev) =>
+      prev.data
+        ? { ...prev, data: { ...prev.data, products: prev.data.products.filter((p) => !keys.includes(p.handle)), collections: prev.data.collections.map((c) => ({ ...c, products: c.products.filter((h) => !keys.includes(h)) })) } }
+        : prev,
+    );
+  };
   const host = site.url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   return (
     <div className="space-y-4">
@@ -395,7 +434,7 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
             <Globe className="size-4 text-muted-foreground" />
             <a href={`https://${host}`} target="_blank" rel="noreferrer" className="font-medium hover:text-primary">{host}</a>
             <span className="text-muted-foreground">
-              {syncing ? "A atualizar…" : site.syncedAt ? `Atualizado a ${new Date(site.syncedAt).toLocaleDateString("pt-PT")} · atualiza sozinho de ${REFRESH_DAYS} em ${REFRESH_DAYS} dias` : "Ainda não lido"}
+              {syncing ? "A atualizar…" : site.syncedAt ? `Atualizado a ${new Date(site.syncedAt).toLocaleDateString("pt-PT")} · atualiza sozinho todos os dias` : "Ainda não lido"}
             </span>
             <div className="ml-auto flex gap-2">
               <button onClick={() => void sync(site.url)} disabled={syncing} className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted disabled:opacity-50">
@@ -407,6 +446,37 @@ export function Collections({ products, onImport }: { products: FeedProduct[]; o
         )}
         {syncError && <p className="mt-2 text-sm text-red-400">{syncError}</p>}
       </div>
+
+      {goneFromSite.length > 0 && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-400" />
+              <div>
+                <p className="font-medium text-amber-300">{goneFromSite.length} produto{goneFromSite.length === 1 ? "" : "s"} desapareceu{goneFromSite.length === 1 ? "" : "ram"} da página da loja</p>
+                <p className="text-muted-foreground">Vai à Shopify ver se estão em rascunho. Em rascunho ficam na Product Feed; só os apagas se já não existirem.</p>
+              </div>
+            </div>
+            {goneFromSite.length > 1 && (
+              <div className="flex gap-2">
+                <button onClick={() => markDraft(goneFromSite.map((i) => i.key))} className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium hover:bg-muted">Todos em rascunho</button>
+                <button onClick={() => void removeProducts(goneFromSite.map((i) => i.key))} className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-red-400 hover:bg-muted">Apagar todos</button>
+              </div>
+            )}
+          </div>
+          <ul className="mt-3 max-h-64 space-y-1 overflow-y-auto">
+            {goneFromSite.map((i) => (
+              <li key={i.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card/60 px-3 py-1.5">
+                <span className="min-w-0 truncate">{i.title} <span className="text-xs text-muted-foreground">· fora do site desde {new Date(`${i.missingSince}T12:00:00Z`).toLocaleDateString("pt-PT")}</span></span>
+                <span className="flex gap-1.5">
+                  <button onClick={() => markDraft([i.key])} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted">Está em rascunho</button>
+                  <button onClick={() => void removeProducts([i.key])} className="rounded-md px-2 py-1 text-xs text-red-400 hover:bg-muted">Apagar</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Coleções</h2>

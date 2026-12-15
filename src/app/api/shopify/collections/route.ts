@@ -15,7 +15,13 @@ type ShopifyProduct = {
 type ShopifyCollection = { handle: string; title: string };
 
 /** price em euros (convertido da moeda da loja); priceOriginal na moeda da loja. */
-export type SyncedProduct = { handle: string; title: string; image: string; price: number | null; variants: number; priceOriginal?: number | null };
+export type SyncedProduct = {
+  handle: string; title: string; image: string; price: number | null; variants: number; priceOriginal?: number | null;
+  /** Dia em que deixou de aparecer no site (fica na Product Feed até ser apagado à mão). */
+  missingSince?: string;
+  /** Confirmado em rascunho na Shopify: fica na Product Feed sem aviso. */
+  draft?: boolean;
+};
 export type SyncedCollection = { handle: string; title: string; products: string[] };
 export type SyncResult = { collections: SyncedCollection[]; products: SyncedProduct[]; currency?: string; rate?: number };
 
