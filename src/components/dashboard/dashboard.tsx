@@ -193,7 +193,7 @@ function Analytics({ today }: { today: string }) {
           value={fmtMoney(cur.finalProfit)}
           tone={cur.totals.days ? toneOf(cur.finalProfit, 0.01, 0) : undefined}
           delta={hasPrev ? pct(cur.finalProfit, prev.finalProfit) : null}
-          sub={`lucro − ${fmtMoney(cur.expenses)} despesas − ${fmtMoney(cur.refunds)} reembolsos − ${fmtMoney(cur.chargebacks)} chargebacks${cur.totals.netRev ? ` · margem ${fmtPct((cur.finalProfit / cur.totals.netRev) * 100)}` : ""}`}
+          sub={`lucro − ${fmtMoney(cur.expenses)} despesas − ${fmtMoney(cur.refunds)} reembolsos − ${fmtMoney(cur.chargebacks)} chargebacks + ${fmtMoney(cur.supplierRefunds)} reemb. fornecedores${cur.totals.netRev ? ` · margem ${fmtPct((cur.finalProfit / cur.totals.netRev) * 100)}` : ""}`}
         />
         <Kpi label="Margem" value={fmtPct(cur.totals.margin)} tone={cur.totals.margin === null ? undefined : toneOf(cur.totals.margin, 15, 0)} delta={hasPrev && cur.totals.margin !== null && prev.totals.margin !== null ? cur.totals.margin - prev.totals.margin : null} unit="pp" sub="lucro sobre a receita líquida · ideal 15% ou mais" />
       </section>

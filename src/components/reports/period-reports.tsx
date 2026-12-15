@@ -83,7 +83,7 @@ function PeriodReportsInner({ period }: Props) {
             <Stat label="Receita líquida" value={fmtMoney(current.totals.netRev)} delta={previous && pct(current.totals.netRev, previous.totals.netRev)} />
             <Stat label="Lucro (Profit Sheet)" value={fmtMoney(current.totals.profit)} delta={previous && pct(current.totals.profit, previous.totals.profit)} />
             <Stat label="Despesas" value={fmtMoney(current.expenses)} delta={previous && pct(current.expenses, previous.expenses)} goodWhenUp={false} />
-            <Stat label="Lucro final" hint="Lucro da Profit Sheet menos despesas, reembolsos e chargebacks" value={fmtMoney(current.finalProfit)} delta={previous && pct(current.finalProfit, previous.finalProfit)} strong />
+            <Stat label="Lucro final" hint="Lucro da Profit Sheet menos despesas, reembolsos e chargebacks, mais reembolsos de fornecedores" value={fmtMoney(current.finalProfit)} delta={previous && pct(current.finalProfit, previous.finalProfit)} strong />
             <Stat label="ROAS" value={fmtX(current.totals.roas)} sub={`break-even ${fmtX(current.breakEven)}`} />
           </div>
         </section>

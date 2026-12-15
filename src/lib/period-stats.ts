@@ -9,6 +9,7 @@ import { breakEvenRoas, daysInMonth, isoDate, monthStorageKey, sumDays, type Day
 import { activeStoreId, isAllStores, readStore, readStoreFor, STORES_KEY, type Store } from "./store";
 import { SHEET_REFUNDS_KEY, type SheetRefund } from "./refund-sheets";
 import { caseConfigs, type CaseRecord } from "./cases";
+import { SUPPLIER_REFUNDS_KEY, type SupplierRefundEntry } from "./cost-sheets-core";
 
 export type PeriodStats = {
   key: string;
@@ -21,7 +22,9 @@ export type PeriodStats = {
   refunds: number;
   /** Chargebacks não ganhos (abertos ou perdidos) + taxas, em euros. */
   chargebacks: number;
-  /** Real Profit: lucro − despesas − reembolsos − chargebacks. */
+  /** Reembolsos de fornecedores recebidos no período (Gestão de Contas), em euros. */
+  supplierRefunds: number;
+  /** Real Profit: lucro − despesas − reembolsos − chargebacks + reembolsos de fornecedores. */
   finalProfit: number;
   refundRate: number | null;
   reportsSent: number;
@@ -105,6 +108,27 @@ export function refundsBetween(from: string, to: string) {
   return Math.round(total * 100) / 100;
 }
 
+/**
+ * Reembolsos de fornecedores recebidos no intervalo (data em que foram recebidos).
+ * Os do negócio todo repartem-se pelas lojas, como as despesas.
+ */
+export function supplierRefundsBetween(from: string, to: string) {
+  const list = readStore<SupplierRefundEntry[]>(SUPPLIER_REFUNDS_KEY, () => []);
+  const all = isAllStores();
+  const active = activeStoreId();
+  const n = Math.max(1, readStore<Store[]>(STORES_KEY, () => []).length);
+  let total = 0;
+  for (const e of list) {
+    if (!e.done) continue;
+    const day = (e.doneAt || e.date || "").slice(0, 10);
+    if (!day || day < from || day > to) continue;
+    const scope = e.scope || "business";
+    if (all || scope === active) total += e.amount;
+    else if (scope === "business") total += e.amount / n;
+  }
+  return Math.round(total * 100) / 100;
+}
+
 export function statsBetween(from: string, to: string, today: string, label = "", key = from): PeriodStats {
   const fees = getFeeSettings();
   const totals = sumDays(getDays(from, to), fees);
@@ -119,6 +143,7 @@ export function statsBetween(from: string, to: string, today: string, label = ""
   const expenses = expensesBetween(from, to < today ? to : today);
   const refunds = refundsBetween(from, to);
   const chargebacks = chargebacksBetween(from, to);
+  const supplierRefunds = supplierRefundsBetween(from, to);
   return {
     key,
     label,
@@ -128,7 +153,8 @@ export function statsBetween(from: string, to: string, today: string, label = ""
     expenses,
     refunds,
     chargebacks,
-    finalProfit: totals.profit - expenses - refunds - chargebacks,
+    supplierRefunds,
+    finalProfit: totals.profit - expenses - refunds - chargebacks + supplierRefunds,
     refundRate: totals.gross ? (totals.reversals / totals.gross) * 100 : null,
     reportsSent,
     reportDays,
