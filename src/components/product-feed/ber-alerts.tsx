@@ -103,7 +103,8 @@ function BadgeCount() {
   const { tick, stores } = useStores();
   const count = useMemo(() => {
     void tick;
-    return stores.reduce((n, s) => n + storeBer(s).rows.length, 0);
+    // O alerta só conta BERs acima de 1,70; os abaixo de 1,50 aparecem na lista mas não alertam.
+    return stores.reduce((n, s) => n + storeBer(s).rows.filter((r) => r.side !== "below").length, 0);
   }, [tick, stores]);
   if (!count) return null;
   return <span className="ml-auto rounded-full bg-amber-500/20 px-1.5 text-xs font-medium tabular-nums text-amber-400">{count}</span>;
@@ -129,10 +130,11 @@ function Overview() {
       const d = storeBer(store);
       const site = readStoreFor<SiteSync>(SITE_KEY, store.id, noSite);
       const ok = d.checked - d.rows.length;
+      const alerts = d.rows.filter((r) => r.side !== "below").length;
       return {
         store,
         domain: domainOf(site.url || ""),
-        badge: d.rows.length ? `${plural(d.rows.length, "produto fora do ideal", "produtos fora do ideal")}` : undefined,
+        badge: alerts ? `${plural(alerts, "produto acima de 1,70", "produtos acima de 1,70")}` : undefined,
         bigLabel: "Fora do ideal",
         big: String(d.rows.length),
         sub: d.checked ? `em ${plural(d.checked, "produto com custo", "produtos com custo")}` : "Ainda não há produtos com Custo do COG",
