@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { activeStoreId, readStoreFor, useStore } from "@/lib/store";
 import { parseCsv, type FeedProduct } from "@/lib/product-feed";
 import {
-  COGS_KEY, FIELDS, ORDER_ITEMS_KEY, SHEETS_KEY, applyCosts, evaluate, loadOrderItems, fetchSheetTabs, guessMapping, matcher, mergeTabs, readXlsxTabs, recheckSheet, splitHeader,
+  COGS_KEY, FIELDS, ORDER_ITEMS_KEY, SHEETS_KEY, applyCosts, evaluate, loadOrderItems, fetchSheetTabs, guessMapping, matcher, mergeTabs, readXlsxTabs, recheckSheet, splitHeader, syncSupplierRefunds,
   type Applied, type Tab, type CostSheet, type Item, type Mapping, type MultiRow, type OrderItems,
 } from "@/lib/cost-sheets";
 import { askConfirm } from "@/components/ui/dialog";
@@ -90,7 +90,7 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
     const orderItems = await loadOrderItems(activeStoreId(), draft).finally(() => setLoading(null));
     const r = evaluate(draft, find, knownCogs(), orderItems);
     fill(r.applied);
-    const sheet: CostSheet = {
+    const sheet: CostSheet = syncSupplierRefunds(activeStoreId(), {
       id: uid(),
       name:
         draft.tabs.length < 2 ? draft.name
@@ -105,7 +105,7 @@ export function CostSheets({ items, products, onClose }: { items: Item[]; produc
       checkedAt: new Date().toISOString(),
       matched: r.applied.length,
       total: r.applied.length + r.unmatched.length,
-    };
+    });
     setSheets((prev) => [...prev, sheet]);
     setDone(`${r.applied.length} produto${r.applied.length === 1 ? "" : "s"} preenchido${r.applied.length === 1 ? "" : "s"} a partir de "${sheet.name}".`);
     setDraft(null);

@@ -5,11 +5,11 @@
 // (产品名称 = nome do produto, 产品总数 = quantidade, price = custo da linha, 付款时间 = data).
 // A parte sem browser está em cost-sheets-core.ts (também usada pela leitura diária no servidor).
 
-import { readStoreFor, writeStoreFor, STORES_KEY, type Store } from "./store";
+import { readStore, readStoreFor, writeStore, writeStoreFor, STORES_KEY, type Store } from "./store";
 import { FEED_KEY, type FeedProduct } from "./product-feed";
 import {
-  COGS_KEY, COSTS_KEY, ORDER_ITEMS_KEY, RECHECK_DAYS, SHEETS_KEY, SITE_KEY, cellText, itemsOf, mergeCosts, multiOrderNames, recheckWith,
-  type Applied, type CostSheet, type ExtraCosts, type OrderItems, type QuoteChange, type Tab,
+  COGS_KEY, COSTS_KEY, ORDER_ITEMS_KEY, RECHECK_DAYS, SHEETS_KEY, SITE_KEY, SUPPLIER_REFUNDS_KEY, applySupplierRefunds, cellText, itemsOf, mergeCosts, multiOrderNames, recheckWith,
+  type Applied, type CostSheet, type SupplierRefundEntry, type ExtraCosts, type OrderItems, type QuoteChange, type Tab,
 } from "./cost-sheets-core";
 
 export * from "./cost-sheets-core";
@@ -81,6 +81,13 @@ export async function recheckSheet(storeId: string, sheet: CostSheet): Promise<C
   const r = recheckWith(sheet, tabs, products, items, cogs, costs, orderItems);
   writeStoreFor(COGS_KEY, storeId, r.cogs);
   writeStoreFor(COSTS_KEY, storeId, r.costs);
+  return syncSupplierRefunds(storeId, r.sheet);
+}
+
+/** Passa os blocos "refund" da sheet para a Gestão de Contas e devolve a sheet com os ids registados. */
+export function syncSupplierRefunds(storeId: string, sheet: CostSheet): CostSheet {
+  const r = applySupplierRefunds(readStore<SupplierRefundEntry[]>(SUPPLIER_REFUNDS_KEY, () => []), sheet, storeId);
+  if (r.changed) writeStore(SUPPLIER_REFUNDS_KEY, r.entries);
   return r.sheet;
 }
 

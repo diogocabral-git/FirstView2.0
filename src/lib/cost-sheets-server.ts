@@ -3,8 +3,8 @@ import readXlsxFile from "read-excel-file/node";
 import { FEED_KEY, type FeedProduct } from "./product-feed";
 import { fetchOrderItems, type ShopifyLinkRow } from "./shopify-sync";
 import {
-  COGS_KEY, COSTS_KEY, ORDER_ITEMS_KEY, SHEETS_KEY, SITE_KEY, cellText, itemsOf, multiOrderNames, recheckWith, sheetExportUrl,
-  type CostSheet, type ExtraCosts, type OrderItems, type Tab,
+  COGS_KEY, COSTS_KEY, ORDER_ITEMS_KEY, SHEETS_KEY, SITE_KEY, SUPPLIER_REFUNDS_KEY, applySupplierRefunds, cellText, itemsOf, multiOrderNames, recheckWith, sheetExportUrl,
+  type CostSheet, type ExtraCosts, type SupplierRefundEntry, type OrderItems, type Tab,
 } from "./cost-sheets-core";
 
 // Leitura diária (no servidor, pelo cron) das sheets de custos com link, em todas as lojas.
@@ -58,7 +58,14 @@ export async function recheckAllCostSheets(db: SupabaseClient) {
         const r = recheckWith(s, tabs, products, items, cogs, costs, orderItems);
         ({ cogs, costs } = r);
         changes += r.changes.length;
-        next.push(r.sheet);
+        // Blocos "refund" da sheet → "Refund de fornecedor" na Gestão de Contas (chave global do dono).
+        const { data: sr } = await db.from("user_data").select("value").eq("user_id", row.user_id).eq("key", SUPPLIER_REFUNDS_KEY).maybeSingle();
+        const synced = applySupplierRefunds((Array.isArray(sr?.value) ? sr.value : []) as SupplierRefundEntry[], r.sheet, store);
+        if (synced.changed) {
+          const { error: srErr } = await db.from("user_data").upsert({ user_id: row.user_id, key: SUPPLIER_REFUNDS_KEY, value: synced.entries, updated_at: new Date().toISOString() }, { onConflict: "user_id,key" });
+          if (srErr) errors.push(srErr.message);
+        }
+        next.push(synced.sheet);
       } catch (e) {
         errors.push(`${s.name}: ${e instanceof Error ? e.message : e}`);
         next.push(s);

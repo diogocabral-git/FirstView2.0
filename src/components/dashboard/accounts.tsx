@@ -9,12 +9,13 @@ import { statsBetween } from "@/lib/period-stats";
 import { fmtMoney } from "@/components/profit-sheet/format";
 import { useStores } from "@/components/cases/store-overview";
 import { listMembers } from "@/lib/team";
+import { SUPPLIER_REFUNDS_KEY } from "@/lib/cost-sheets-core";
 
 // Gestão de Contas: o dinheiro do negócio desde sempre (faturação, lucro real), as dívidas por pagar
 // e os reembolsos que os fornecedores ainda devem. Dívidas e reembolsos valem para o negócio todo ou para uma loja.
 
 export const DEBTS_KEY = "fv.v2.accounts.debts";
-export const SUPPLIER_REFUNDS_KEY = "fv.v2.accounts.supplierRefunds";
+export { SUPPLIER_REFUNDS_KEY } from "@/lib/cost-sheets-core";
 export const CAPITAL_KEY = "fv.v2.accounts.capital";
 
 type Entry = { id: string; who: string; description: string; amount: number; date: string; scope: string; done: boolean; doneAt?: string | null; status?: string };

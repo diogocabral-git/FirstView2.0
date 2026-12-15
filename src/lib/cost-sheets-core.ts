@@ -33,6 +33,8 @@ export type CostSheet = {
   /** Cotações que mudaram na última leitura (para mostrar "novas cotações"). */
   changes?: QuoteChange[];
   changesSeen?: boolean;
+  /** Ids dos "Refund de fornecedor" já criados na Gestão de Contas a partir desta sheet (para não voltar a criar os apagados). */
+  refundIds?: string[];
 };
 export type ExtraCosts = { shipping?: number; fees?: number; other?: number };
 export type Item = { key: string; title: string };
@@ -437,4 +439,79 @@ export function shareByTitle<T>(values: Record<string, T>, items: { key: string;
 export function sameTitleKeys(key: string, items: { key: string; title: string }[]) {
   const t = sameTitle(items.find((i) => i.key === key)?.title ?? "");
   return t ? items.filter((i) => sameTitle(i.title) === t).map((i) => i.key) : [key];
+}
+
+// ---- Refunds do fornecedor dentro das sheets de custos ----
+// Às vezes a sheet traz um bloco "refund": a célula "refund" e, por baixo, o nº da encomenda do fornecedor
+// com o valor ao lado, até uma linha "TOTAL" ou vazia. Estas linhas não têm produto, por isso não mexem nos COGs;
+// a soma de cada bloco vai para a Gestão de Contas como "Refund de fornecedor".
+
+export const SUPPLIER_REFUNDS_KEY = "fv.v2.accounts.supplierRefunds";
+export type RefundBlock = { id: string; date: string; refs: { ref: string; amount: number }[]; total: number };
+export type SupplierRefundEntry = { id: string; who: string; description: string; amount: number; date: string; scope: string; done: boolean; doneAt?: string | null; status?: string };
+
+const REFUND_HEAD = /^(refunds?|reembolsos?|退款)$/i;
+const PLAIN_NUMBER = /^-?\d+(?:[.,]\d+)?$/;
+
+export function refundBlocks(sheet: Pick<CostSheet, "rows" | "mapping">): RefundBlock[] {
+  const { rows, mapping } = sheet;
+  const cell = (r: string[], i: number | null) => (i === null ? "" : String(r[i] ?? "").trim());
+  const blocks: RefundBlock[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    if (cell(rows[i], mapping.product)) continue;
+    const c = rows[i].findIndex((x) => REFUND_HEAD.test(String(x ?? "").trim()));
+    if (c < 0) continue;
+    const refs: RefundBlock["refs"] = [];
+    let j = i + 1;
+    for (; j < rows.length; j++) {
+      const r = rows[j];
+      const ref = cell(r, c);
+      if (cell(r, mapping.product) || !ref || /^total/i.test(ref) || REFUND_HEAD.test(ref)) break;
+      const raw = [cell(r, c + 1), cell(r, c + 2)].find((x) => PLAIN_NUMBER.test(x));
+      const amount = raw ? parseNumber(raw) : null;
+      if (amount && amount > 0) refs.push({ ref, amount });
+    }
+    if (refs.length) {
+      // Data: a da última encomenda acima do bloco.
+      let date = "";
+      for (let k = i - 1; k >= 0 && !date; k--) {
+        const v = dateValue(cell(rows[k], mapping.date));
+        if (v) date = new Date(v).toISOString().slice(0, 10);
+      }
+      const total = Math.round(refs.reduce((a, x) => a + x.amount, 0) * 100) / 100;
+      blocks.push({ id: refs[0].ref, date, refs, total });
+    }
+    i = j - 1;
+  }
+  return blocks;
+}
+
+/**
+ * Cria/atualiza na Gestão de Contas um "Refund de fornecedor" por bloco "refund" da sheet.
+ * Já descontados no TOTAL da fatura do fornecedor, entram como recebidos. Os que forem apagados à mão não voltam.
+ */
+export function applySupplierRefunds(entries: SupplierRefundEntry[], sheet: CostSheet, storeId: string, today = new Date().toISOString().slice(0, 10)) {
+  const blocks = refundBlocks(sheet);
+  const seen = new Set(sheet.refundIds ?? []);
+  const out = [...entries];
+  let changed = false;
+  for (const b of blocks) {
+    const id = `sheet-${sheet.id}-${b.id}`;
+    const n = b.refs.length;
+    const description = `Refund de fornecedor · ${n} encomenda${n === 1 ? "" : "s"}: ${b.refs.slice(0, 6).map((r) => `${r.ref} (${r.amount.toFixed(2)})`).join(", ")}${n > 6 ? ` e mais ${n - 6}` : ""}`;
+    const at = out.findIndex((e) => e.id === id);
+    if (at >= 0) {
+      if (out[at].amount !== b.total || out[at].description !== description) {
+        out[at] = { ...out[at], amount: b.total, description };
+        changed = true;
+      }
+    } else if (!seen.has(id)) {
+      const date = b.date || today;
+      out.push({ id, who: "Fornecedor", description, amount: b.total, date, scope: storeId, done: true, doneAt: date });
+      changed = true;
+    }
+    seen.add(id);
+  }
+  const ids = [...seen];
+  return { entries: out, changed, sheet: ids.length === (sheet.refundIds ?? []).length ? sheet : { ...sheet, refundIds: ids } };
 }
