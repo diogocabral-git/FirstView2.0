@@ -19,8 +19,10 @@ export type PeriodStats = {
   expenses: number;
   /** Reembolsos do período em euros (todos os da Shopify). */
   refunds: number;
-  /** Chargebacks não ganhos (abertos ou perdidos) + taxas, em euros. */
+  /** Chargebacks perdidos + taxas, em euros. */
   chargebacks: number;
+  /** Chargebacks ainda em aberto (em risco, não descontam), em euros. */
+  chargebacksOpen: number;
   /** Reembolsos de fornecedores recebidos no período (Gestão de Contas), em euros. */
   supplierRefunds: number;
   /** Real Profit: lucro − despesas − reembolsos − chargebacks + reembolsos de fornecedores. */
@@ -69,19 +71,32 @@ function eurRate(cur: string) {
 }
 
 /**
- * Custo dos chargebacks com data no intervalo, em euros: o valor de todos os que não foram ganhos
- * (em aberto a Shopify já o reteve; se forem ganhos, deixam de contar) + a taxa de todos.
+ * Custo dos chargebacks com data no intervalo, em euros: o valor dos perdidos (ou aceites) + a taxa de todos.
+ * Os que ainda estão em aberto não descontam: ficam como valor em risco (chargebacksOpenBetween).
  */
 export function chargebacksBetween(from: string, to: string) {
+  return chargebackSums(from, to).lost;
+}
+
+/** Valor dos chargebacks ainda em aberto (em risco), em euros. */
+export function chargebacksOpenBetween(from: string, to: string) {
+  return chargebackSums(from, to).open;
+}
+
+function chargebackSums(from: string, to: string) {
   const config = caseConfigs.chargebacks;
-  const won = new Set(config.statuses.filter((s) => s.won).map((s) => s.key));
-  let total = 0;
+  const lost = new Set(config.statuses.filter((s) => s.lost).map((s) => s.key));
+  const open = new Set(config.statuses.filter((s) => s.open).map((s) => s.key));
+  let lostTotal = 0;
+  let openTotal = 0;
   for (const r of readStore<CaseRecord[]>(config.storageKey, () => [])) {
     if (!r.date || r.date < from || r.date > to) continue;
     const rate = eurRate(String(r.currency || "EUR"));
-    total += ((won.has(r.status) ? 0 : Number(r.amount) || 0) + (Number(r.fee) || 0)) * rate;
+    const amount = Number(r.amount) || 0;
+    lostTotal += ((lost.has(r.status) ? amount : 0) + (Number(r.fee) || 0)) * rate;
+    if (open.has(r.status)) openTotal += amount * rate;
   }
-  return Math.round(total * 100) / 100;
+  return { lost: Math.round(lostTotal * 100) / 100, open: Math.round(openTotal * 100) / 100 };
 }
 
 /** Reembolsos do intervalo, em euros: todos os reembolsos dados na Shopify. */
@@ -134,7 +149,8 @@ export function statsBetween(from: string, to: string, today: string, label = ""
   }
   const expenses = expensesBetween(from, to < today ? to : today);
   const refunds = refundsBetween(from, to);
-  const chargebacks = chargebacksBetween(from, to);
+  const cb = chargebackSums(from, to);
+  const chargebacks = cb.lost;
   const supplierRefunds = supplierRefundsBetween(from, to);
   return {
     key,
@@ -145,6 +161,7 @@ export function statsBetween(from: string, to: string, today: string, label = ""
     expenses,
     refunds,
     chargebacks,
+    chargebacksOpen: cb.open,
     supplierRefunds,
     finalProfit: totals.profit - expenses - refunds - chargebacks + supplierRefunds,
     refundRate: totals.gross ? (totals.reversals / totals.gross) * 100 : null,
