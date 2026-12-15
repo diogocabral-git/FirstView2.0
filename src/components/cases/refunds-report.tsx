@@ -55,7 +55,7 @@ export function RefundsReport() {
   const mounted = useMounted();
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
   if (!mounted) return <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />;
-  if (hash !== "loja") return <RefundsStores />;
+  if (!hash.startsWith("loja")) return <RefundsStores />;
   return <Report />;
 }
 
