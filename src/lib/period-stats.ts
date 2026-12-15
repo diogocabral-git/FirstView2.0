@@ -5,8 +5,9 @@
 import { addDays, asDate, monthKey, shiftMonth, weekStart } from "./dates";
 import { getDays, getExpenses, getFeeSettings, getReports, getSubscriptions } from "./data";
 import { monthExpenses } from "./expenses";
-import { breakEvenRoas, daysInMonth, isoDate, sumDays, type Totals } from "./profit-sheet";
-import { readStore, readStoreFor, STORES_KEY, type Store } from "./store";
+import { breakEvenRoas, daysInMonth, isoDate, monthStorageKey, sumDays, type DayInput, type Totals } from "./profit-sheet";
+import { activeStoreId, isAllStores, readStore, readStoreFor, STORES_KEY, type Store } from "./store";
+import { SHEET_REFUNDS_KEY, type SheetRefund } from "./refund-sheets";
 import { caseConfigs, type CaseRecord } from "./cases";
 
 export type PeriodStats = {
@@ -16,7 +17,7 @@ export type PeriodStats = {
   to: string;
   totals: Totals;
   expenses: number;
-  /** Reembolsos da Shopify no período (já em euros). */
+  /** Reembolsos do período em euros (Sheet de CS quando a loja a tem, senão Shopify). */
   refunds: number;
   /** Chargebacks não ganhos (abertos ou perdidos) + taxas, em euros. */
   chargebacks: number;
@@ -73,6 +74,29 @@ export function chargebacksBetween(from: string, to: string) {
   return Math.round(total * 100) / 100;
 }
 
+/**
+ * Reembolsos do intervalo, em euros. Lojas com Sheet de CS usam o "reembolsado" da sheet
+ * (o que a equipa registou); as outras usam os reembolsos lidos da Shopify.
+ */
+export function refundsBetween(from: string, to: string) {
+  const ids = isAllStores() ? readStore<Store[]>(STORES_KEY, () => []).map((s) => s.id) : [activeStoreId()];
+  let total = 0;
+  for (const id of ids) {
+    const rows = readStoreFor<SheetRefund[]>(SHEET_REFUNDS_KEY, id, () => []);
+    if (rows.length) {
+      for (const r of rows) if (r.date >= from && r.date <= to) total += (r.refunded ?? 0) * eurRate(r.currency ?? "GBP");
+      continue;
+    }
+    for (let ym = from.slice(0, 7); ym <= to.slice(0, 7); ) {
+      const y = Number(ym.slice(0, 4));
+      const m = Number(ym.slice(5, 7)) - 1;
+      for (const d of readStoreFor<DayInput[]>(monthStorageKey(y, m), id, () => [])) if (d.date >= from && d.date <= to) total += d.reversals ?? 0;
+      ym = m === 11 ? `${y + 1}-01` : `${y}-${String(m + 2).padStart(2, "0")}`;
+    }
+  }
+  return Math.round(total * 100) / 100;
+}
+
 export function statsBetween(from: string, to: string, today: string, label = "", key = from): PeriodStats {
   const fees = getFeeSettings();
   const totals = sumDays(getDays(from, to), fees);
@@ -85,7 +109,7 @@ export function statsBetween(from: string, to: string, today: string, label = ""
     if (reports[d]?.submittedAt) reportsSent++;
   }
   const expenses = expensesBetween(from, to < today ? to : today);
-  const refunds = totals.reversals;
+  const refunds = refundsBetween(from, to);
   const chargebacks = chargebacksBetween(from, to);
   return {
     key,
