@@ -56,8 +56,7 @@ const marginTone = (r: { profit: number; roas: number | null }): Tone =>
   r.profit < 0 || r.roas === null ? profitTone(r) : r.roas < 1.7 ? "neg" : r.roas <= 2 ? "mid" : "pos";
 
 const columns: Column[] = [
-  { key: "netRev", group: "revenue", label: "Receita líq.", hint: "Total vendido (receita bruta) − reembolsos; os descontos não se tiram", cell: (_, r) => fmtMoney(r.netRev), total: (t) => fmtMoney(t.netRev) },
-  { key: "reversals", group: "revenue", label: "Reembolsos", input: { field: "reversals", source: "shopify" }, total: (t) => fmtMoney(t.reversals) },
+  { key: "netRev", group: "revenue", label: "Receita líq.", hint: "Gross Sales − Discounts (da Shopify); os reembolsos não se tiram", cell: (_, r) => fmtMoney(r.netRev), total: (t) => fmtMoney(t.netRev) },
   { key: "orders", group: "revenue", label: "Encomendas", input: { field: "orders", source: "shopify", integer: true }, total: (t) => fmtInt(t.orders) },
   { key: "aov", group: "revenue", label: "AOV", hint: "Valor médio por encomenda, lido da Shopify", input: { field: "aov", source: "shopify" }, total: (t) => fmtMoney(t.aov) },
 

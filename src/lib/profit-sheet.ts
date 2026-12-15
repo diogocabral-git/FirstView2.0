@@ -97,8 +97,8 @@ export function isIncomplete(d: DayInput, s: FeeSettings) {
 
 export function computeDay(d: DayInput, s: FeeSettings): DayResult {
   const fees = feesFor(s, d.date);
-  // Receita = total vendido (bruta) − reembolsos. Os descontos não se tiram.
-  const netRev = n(d.gross) - n(d.reversals);
+  // Receita = Gross Sales − Discounts. Os reembolsos não se tiram (ficam só nas estatísticas de reembolsos).
+  const netRev = n(d.gross) - n(d.discounts);
   const adsMeta = s.metaEnabled ? n(d.adsMeta) : 0;
   const adsGoogle = s.googleEnabled ? n(d.adsGoogle) : 0;
   const adSpend = adsMeta + adsGoogle;
