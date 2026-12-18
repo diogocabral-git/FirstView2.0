@@ -68,7 +68,12 @@ export function collectionsFinder(storeId: string) {
     return origin && h ? `${origin}/products/${encodeURIComponent(h)}` : null;
   };
   const collectionLink = (name: string) => (origin ? collectionUrl.get(name) ?? null : null);
-  return { of, names: [...names].sort((a, b) => a.localeCompare(b)), productUrl, collectionLink };
+  // Foto do produto: a do site; senão a do Product Feed.
+  const images = new Map<string, string>();
+  for (const i of groupProducts(products)) if (i.image && !images.has(norm(i.title))) images.set(norm(i.title), i.image);
+  for (const p of site.data?.products ?? []) if (p.image) images.set(norm(p.title), p.image);
+  const imageOf = (title: string) => images.get(norm(title)) ?? null;
+  return { of, names: [...names].sort((a, b) => a.localeCompare(b)), productUrl, collectionLink, imageOf };
 }
 
 /** Junta as vendas por produto em vendas por coleção, por país; fica com as TOP coleções de cada país. */
