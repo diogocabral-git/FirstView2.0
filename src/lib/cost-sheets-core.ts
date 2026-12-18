@@ -307,7 +307,10 @@ export function mergeTabs(tabs: Tab[]) {
     const names = header.map(colKey);
     const at = new Map(part.header.map((h, i) => [colKey(h), i] as const));
     const found = names.filter((n) => n && at.has(n)).length;
-    if (found < Math.max(2, Math.ceil(names.filter(Boolean).length * 0.8))) continue;
+    // Abas com menos colunas (ex.: o fornecedor cortou as do fim) também contam, desde que
+    // as colunas que têm sejam as mesmas da primeira aba.
+    const own = part.header.map(colKey).filter(Boolean).length;
+    if (found < Math.max(2, Math.ceil(Math.min(names.filter(Boolean).length, own) * 0.8))) continue;
     used++;
     for (const r of part.rows) rows.push(names.map((n) => (at.has(n) ? r[at.get(n)!] ?? "" : "")));
   }
